@@ -15,8 +15,8 @@
 namespace art {
 
 struct ProcessingConfig {
-    int baselineStart = 100;
-    int baselineEnd = 301;
+    int baselineStart = 0;
+    int baselineEnd = 101;
     int movingAverageWindow = 20;          // before and after 20 sample, 41 sample (82ns)
     int trapezoidL = 20;
     int trapezoidG = 0;
