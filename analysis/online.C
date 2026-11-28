@@ -1,0 +1,54 @@
+#include <TSystem.h>
+
+#include <filesystem>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+std::string quote_shell_argument(const std::string& value)
+{
+    std::string quoted = "'";
+    for (char character : value) {
+        if (character == '\'') {
+            quoted += "'\\''";
+        } else {
+            quoted += character;
+        }
+    }
+    return quoted + "'";
+}
+
+}
+
+void online(int run_number = 20, bool build_events = false, int port = 5955,
+            const char* output_path = "")
+{
+    if (run_number < 0 || run_number > 9999 || port < 1 || port > 65535) {
+        throw std::invalid_argument("Expected run number 0-9999 and HTTP port 1-65535");
+    }
+    namespace fs = std::filesystem;
+    const auto directory = fs::absolute(__FILE__).parent_path();
+    const auto executable = directory / "analyzer";
+    if (gSystem->AccessPathName(executable.c_str(), kExecutePermission)) {
+        throw std::runtime_error("Build the analyzer first with make -C " + directory.string());
+    }
+
+    std::ostringstream run;
+    run << std::setw(4) << std::setfill('0') << run_number;
+    const auto input = "rawdata/run" + run.str() + ".root";
+    if (!fs::is_regular_file(directory / input)) {
+        throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
+    }
+    const auto default_output = std::string("rootfile/") + (build_events ? "event" : "run")
+        + run.str() + "_online.root";
+    const auto output = *output_path ? fs::path(output_path).string() : default_output;
+    const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
+        + (build_events ? "-b " : "") + "--online " + std::to_string(port) + " "
+        + quote_shell_argument(input) + " " + quote_shell_argument(output);
+    if (gSystem->Exec(command.c_str()) != 0) {
+        throw std::runtime_error("Online analyzer stopped with an error");
+    }
+}

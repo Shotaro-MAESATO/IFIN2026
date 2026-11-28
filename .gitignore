@@ -1,0 +1,12 @@
+.DS_Store
+*~
+*.root
+*.pcm
+/analysis/analyzer
+/analysis/build/
+/analysis/rawdata/
+/analysis/rootfile/
+/analysis/calib/*/log/
+/analysis/hist/run*_cfd_scan.tsv
+/analysis/hist/silicon_hist.png
+/*.pdf

@@ -1,0 +1,44 @@
+#ifndef ANA_EVENT_BUILDER_HPP
+#define ANA_EVENT_BUILDER_HPP
+
+#include <RtypesCore.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class TH1;
+
+namespace ana {
+
+struct TimedHit {
+    Long64_t entry;
+    int module;
+    int channel;
+    double timestamp_ns;
+    double corrected_ns;
+};
+
+using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
+
+class EventBuilder {
+public:
+    EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns);
+    ~EventBuilder();
+
+    const std::vector<TimedHit>& hits() const;
+    std::size_t event_end(std::size_t event_number) const;
+    const std::string& histogram_directory() const;
+    void record_event(std::size_t event_number, std::size_t first, std::size_t end);
+    void visit_histograms(const std::function<void(TH1&)>& visitor);
+
+private:
+    struct State;
+    std::unique_ptr<State> state;
+};
+
+}
+
+#endif
