@@ -57,7 +57,7 @@ void tune_cfd(int target_module = 0, int target_channel = 7,
     }
 
     const auto path = *input_path ? std::filesystem::path(input_path)
-        : std::filesystem::absolute(__FILE__).parent_path().parent_path() / "rawdata/run0020.root";
+        : std::filesystem::absolute(__FILE__).parent_path().parent_path() / "data/run0020.root";
     TFile input(path.c_str(), "READ");
     if (input.IsZombie()) throw std::runtime_error("Cannot open " + path.string());
     auto* tree = input.Get<TTree>("event");

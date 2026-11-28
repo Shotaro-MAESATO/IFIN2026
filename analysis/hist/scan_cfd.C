@@ -81,7 +81,7 @@ void scan_cfd(int max_waveforms_per_channel = 96, const char* input_path = "",
     namespace fs = std::filesystem;
     const auto directory = fs::absolute(__FILE__).parent_path();
     const auto analysis = directory.parent_path();
-    const fs::path input_name = *input_path ? fs::path(input_path) : analysis / "rawdata/run0020.root";
+    const fs::path input_name = *input_path ? fs::path(input_path) : analysis / "data/run0020.root";
     const fs::path prefix = *output_prefix ? fs::path(output_prefix)
         : directory / (input_name.stem().string() + "_cfd_scan");
     const auto lut = ana::load_all_module_luts(analysis / "lut/modules.txt");

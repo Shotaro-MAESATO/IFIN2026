@@ -38,7 +38,7 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
 
     std::ostringstream run;
     run << std::setw(4) << std::setfill('0') << run_number;
-    const auto input = "rawdata/run" + run.str() + ".root";
+    const auto input = "data/run" + run.str() + ".root";
     if (!fs::is_regular_file(directory / input)) {
         throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
     }

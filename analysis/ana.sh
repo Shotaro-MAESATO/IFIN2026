@@ -14,7 +14,7 @@ printf -v run_id '%04d' "$((10#$run_number))"
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 filename="run${run_id}.root"
-input="rawdata/$filename"
+input="data/$filename"
 if [[ ! -f "$input" && -f "$filename" ]]; then
     input="$filename"
 fi

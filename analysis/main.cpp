@@ -41,7 +41,7 @@ int main(int argc, char* argv[])
 
     constexpr Long64_t alignment_entries = 100000;
     constexpr double coincidence_window_ns = 50.0;
-    const char* input_path = paths.empty() ? "rawdata/run0020.root" : paths[0].c_str();
+    const char* input_path = paths.empty() ? "data/run0020.root" : paths[0].c_str();
     const char* lut_path = paths.size() == 3 ? paths[2].c_str() : "lut/modules.txt";
 
     try {
