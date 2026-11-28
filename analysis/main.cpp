@@ -102,7 +102,6 @@ int main(int argc, char* argv[])
     }
 
     constexpr Long64_t alignment_entries = 100000;
-    constexpr double coincidence_window_ns = 50.0;
     const char* input_path = paths.empty() ? "data/run0020.root" : paths[0].c_str();
     const char* lut_path = paths.size() == 3 ? paths[2].c_str() : "lut/modules.txt";
 
@@ -131,7 +130,7 @@ int main(int argc, char* argv[])
         std::cerr << "Mode: " << (build_events ? "event build" : "singles") << '\n';
         // Read mapped signals, optionally align and group them, then analyze and write the ROOT output.
         return ana::analyze_run(input_path, output_path.c_str(), lut_path, build_events,
-                                alignment_entries, coincidence_window_ns, online_port, online_address);
+                                alignment_entries, online_port, online_address);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

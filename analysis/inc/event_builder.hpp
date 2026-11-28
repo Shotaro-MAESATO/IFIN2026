@@ -30,7 +30,7 @@ using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
 
 class EventBuilder {
 public:
-    EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns,
+    EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
                  const EventTriggerConfig& trigger, double reference_shift_ns = 0.0);
     ~EventBuilder();
 

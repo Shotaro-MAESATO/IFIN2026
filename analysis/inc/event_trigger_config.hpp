@@ -20,16 +20,14 @@ struct EventTriggerSource {
 };
 
 struct EventTriggerConfig {
-    bool enabled;
     double before_ns;
     double after_ns;
     std::vector<EventTriggerSource> sources;
 
+    void validate() const;
+
     bool matches(const DetectorAddress& address, int hit_module) const
     {
-        if (!enabled) {
-            return false;
-        }
         for (const auto& source : sources) {
             if (source.matches(address, hit_module)) {
                 return true;

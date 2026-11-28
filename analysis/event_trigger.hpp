@@ -5,7 +5,6 @@
 namespace ana {
 
 inline const EventTriggerConfig event_trigger{
-    true,  // Enable trigger-based event building.
     50.0,  // Window before the trigger, in ns.
     50.0,  // Window after the trigger, in ns.
     {

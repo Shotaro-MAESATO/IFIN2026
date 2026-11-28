@@ -171,29 +171,30 @@ struct CoincidenceHistograms {
     static constexpr int events_per_bin = 1000;
 
     std::string directory_name;
-    TH2I event_time_span;
+    TH2I trigger_time_vs_event;
     TH1I multiplicity;
     TH1D module_offsets;
 
     CoincidenceHistograms(double window_ns, std::size_t event_count,
                          int min_multiplicity, int max_multiplicity,
                          const std::map<int, ana::ModuleTiming>& timing, const EventTriggerConfig& trigger)
-        : directory_name(make_name(window_ns, trigger)),
-          event_time_span("event_time_span",
-                          "Corrected time span per built event;Event number;Time span [ns]",
-                          event_bins(event_count), 0,
-                          static_cast<double>(event_bins(event_count)) * events_per_bin,
-                          std::max(1, static_cast<int>(std::ceil(window_ns))), 0,
-                          trigger.enabled ? std::nextafter(window_ns, std::numeric_limits<double>::infinity()) : window_ns),
+        : directory_name(make_name(trigger)),
+          trigger_time_vs_event(
+              "trigger_time_vs_event",
+              "Signal timing relative to trigger;Event number;Signal time - trigger time [ns]",
+              event_bins(event_count), 0,
+              static_cast<double>(event_bins(event_count)) * events_per_bin,
+              std::max(1, static_cast<int>(std::ceil(window_ns))), -trigger.before_ns,
+              std::nextafter(trigger.after_ns, std::numeric_limits<double>::infinity())),
           multiplicity("multi", "Built event multiplicity;Signals per event;Events",
                        max_multiplicity - min_multiplicity + 1, min_multiplicity - 0.5, max_multiplicity + 0.5),
           module_offsets("module_time_offsets", "Offsets added to raw timestamps;Module;Offset [ns]",
                          timing.empty() ? 1 : timing.rbegin()->first + 1, -0.5,
                          timing.empty() ? 0.5 : timing.rbegin()->first + 0.5)
     {
-        event_time_span.SetDirectory(nullptr);
-        event_time_span.SetStats(false);
-        event_time_span.SetOption("COLZ");
+        trigger_time_vs_event.SetDirectory(nullptr);
+        trigger_time_vs_event.SetStats(false);
+        trigger_time_vs_event.SetOption("COLZ");
         multiplicity.SetDirectory(nullptr);
         module_offsets.SetDirectory(nullptr);
         module_offsets.SetStats(false);
@@ -206,7 +207,7 @@ struct CoincidenceHistograms {
     void visit(const std::map<int, ana::ModuleTiming>& timing, Visitor visitor)
     {
         visitor(module_offsets);
-        visitor(event_time_span);
+        visitor(trigger_time_vs_event);
         visitor(multiplicity);
         for (const auto& [module, result] : timing) {
             if (result.before) {
@@ -222,14 +223,10 @@ private:
         return std::max(1, static_cast<int>((count + events_per_bin - 1) / events_per_bin));
     }
 
-    static std::string make_name(double window_ns, const EventTriggerConfig& trigger)
+    static std::string make_name(const EventTriggerConfig& trigger)
     {
         std::ostringstream name;
-        if (trigger.enabled) {
-            name << "coin_pre" << trigger.before_ns << "ns_post" << trigger.after_ns << "ns";
-        } else {
-            name << "coin_" << window_ns << "ns";
-        }
+        name << "coin_pre" << trigger.before_ns << "ns_post" << trigger.after_ns << "ns";
         return name.str();
     }
 };
@@ -244,19 +241,24 @@ struct EventBuilder::State {
     std::unique_ptr<CoincidenceHistograms> histograms;
 };
 
-EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns,
+void EventTriggerConfig::validate() const
+{
+    if (sources.empty()) {
+        throw std::invalid_argument("Configure at least one event trigger source in event_trigger.hpp");
+    }
+    const double width_ns = before_ns + after_ns;
+    if (!std::isfinite(before_ns) || !std::isfinite(after_ns)
+        || before_ns < 0.0 || after_ns < 0.0
+        || !std::isfinite(width_ns) || width_ns <= 0.0) {
+        throw std::invalid_argument("Trigger windows must be finite and nonnegative with positive total width");
+    }
+}
+
+EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
                            const EventTriggerConfig& trigger, double reference_shift_ns)
     : state(std::make_unique<State>())
 {
-    if (trigger.enabled && trigger.sources.empty()) {
-        throw std::invalid_argument("At least one event trigger source must be configured");
-    }
-    if (trigger.enabled && (!std::isfinite(trigger.before_ns) || !std::isfinite(trigger.after_ns)
-        || trigger.before_ns < 0.0 || trigger.after_ns < 0.0
-        || !std::isfinite(trigger.before_ns + trigger.after_ns)
-        || trigger.before_ns + trigger.after_ns <= 0.0)) {
-        throw std::invalid_argument("Trigger windows must be finite and nonnegative with positive total width");
-    }
+    trigger.validate();
     state->timing = synchronize_modules(buffers, alignment_entries);
     for (const auto& [module, result] : state->timing) {
         std::cout << "Module " << module << " timestamp offset: " << result.offset_ns << " ns\n";
@@ -274,31 +276,9 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, do
     }
     std::cerr << "Sorting aligned signals\n";
     state->hits = merge_module_hits(buffers);
-    auto& hits = state->hits;
-    if (trigger.enabled) {
-        group_around_triggers(state->hits, trigger, state->event_ends, state->trigger_indices);
-        window_ns = trigger.before_ns + trigger.after_ns;
-    } else {
-        std::size_t packed = 0;
-        for (std::size_t first = 0; first < hits.size();) {
-            if (hits[first].is_reference) {
-                ++first;
-                continue;
-            }
-            std::size_t end = first + 1;
-            const double start_ns = hits[first].corrected_ns;
-            while (end < hits.size() && hits[end].corrected_ns - start_ns < window_ns) {
-                ++end;
-            }
-            if (packed < first) {
-                std::move(hits.begin() + first, hits.begin() + end, hits.begin() + packed);
-            }
-            packed += end - first;
-            state->event_ends.push_back(packed);
-            first = end;
-        }
-        hits.resize(packed);
-    }
+    group_around_triggers(state->hits, trigger, state->event_ends, state->trigger_indices);
+    const auto& hits = state->hits;
+    const double window_ns = trigger.before_ns + trigger.after_ns;
 
     int min_multiplicity = 1;
     int max_multiplicity = 1;
@@ -340,9 +320,12 @@ void EventBuilder::record_event(std::size_t event_number, std::size_t first, std
                                 int multiplicity)
 {
     const auto& hits = state->hits;
-    const double span_ns = hits[end - 1].corrected_ns - hits[first].corrected_ns;
-    state->histograms->event_time_span.Fill(event_number, span_ns);
     state->histograms->multiplicity.Fill(multiplicity);
+    const auto anchor = first + static_cast<std::size_t>(trigger_index(event_number));
+    const double trigger_time_ns = hits[anchor].corrected_ns;
+    for (std::size_t index = first; index < end; ++index) {
+        state->histograms->trigger_time_vs_event.Fill(event_number, hits[index].corrected_ns - trigger_time_ns);
+    }
 }
 
 void EventBuilder::visit_histograms(const std::function<void(TH1&)>& visitor)
