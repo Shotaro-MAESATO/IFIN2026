@@ -10,3 +10,5 @@
 /analysis/hist/run*_cfd_scan.tsv
 /analysis/hist/silicon_hist.png
 /*.pdf
+
+/fusion/
