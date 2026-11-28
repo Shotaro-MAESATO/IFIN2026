@@ -8,7 +8,7 @@ enum class DetectorType : int {
     Silicon = 0,
     LaBr = 1,
     BGO = 3,
-    Other = 4,
+    ReferenceSignal = 4,
 };
 
 }

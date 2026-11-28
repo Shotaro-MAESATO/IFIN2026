@@ -6,7 +6,7 @@ LDLIBS += $(shell $(ROOT_CONFIG) --libs) -lRHTTP
 ROOTCLING := $(shell $(ROOT_CONFIG) --bindir)/rootcling
 
 BUILD := build
-COMMON := $(BUILD)/analyzer.o $(BUILD)/event_builder.o $(BUILD)/silicon_analysis.o $(BUILD)/event_vectors.o
+COMMON := $(BUILD)/analyzer.o $(BUILD)/event_builder.o $(BUILD)/silicon_analysis.o $(BUILD)/reference_analysis.o $(BUILD)/event_vectors.o
 
 .PHONY: all clean
 all: analyzer

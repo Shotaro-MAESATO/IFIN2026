@@ -4,6 +4,8 @@
 #include "inc/detector_type.hpp"
 #include "inc/event_builder.hpp"
 #include "event_trigger.hpp"
+#include "reference_signal.hpp"
+#include "inc/reference_analysis.hpp"
 
 #include <TBranch.h>
 #include <TDirectory.h>
@@ -16,6 +18,7 @@
 #include <TLeaf.h>
 #include <TTree.h>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -328,6 +331,18 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         if (!address || address->detector_id < 0) {
             continue;
         }
+        const bool is_reference = address->detector_id == static_cast<int>(DetectorType::ReferenceSignal);
+        if (is_reference) {
+            if (address->detector_seg != module_number || address->detector_ch != channel_number
+                || module_number < 0 || module_number >= ReferenceAnalysis::board_count) {
+                throw std::runtime_error("Invalid reference signal address for module "
+                                         + std::to_string(module_number) + ", channel "
+                                         + std::to_string(channel_number));
+            }
+            if (!build_events) {
+                continue;
+            }
+        }
         const bool is_trigger = build_events && event_trigger.matches(*address, module_number);
         const bool detector_signal = address->detector_seg >= 0 && address->detector_ch >= 0;
         if (!detector_signal && !is_trigger) {
@@ -338,7 +353,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             throw std::runtime_error("Invalid timestamp at entry " + std::to_string(entry));
         }
         const ana::TimedHit hit{
-            entry, module_number, channel_number, time_ns, time_ns, is_trigger, detector_signal
+            entry, module_number, channel_number, time_ns, time_ns, is_trigger,
+            detector_signal && !is_reference, is_reference
         };
         if (build_events) {
             buffers[module_number].push_back(hit);
@@ -355,7 +371,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     }
     if (build_events) {
         event_builder = std::make_unique<EventBuilder>(
-            std::move(buffers), alignment_entries, coincidence_window_ns, event_trigger);
+            std::move(buffers), alignment_entries, coincidence_window_ns, event_trigger,
+            -reference_time_advance_ns);
         if (monitor) {
             const auto& directory = event_builder->histogram_directory();
             event_builder->visit_histograms([&](TH1& histogram) {
@@ -378,6 +395,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     }
 
     BuiltEvent event;
+    ReferenceAnalysis reference_analysis;
     int trigger_index = -1;
     std::unique_ptr<OnlineOutput> online_output;
     if (monitor) {
@@ -411,15 +429,18 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         throw std::runtime_error("Cannot create trigger index branch");
     }
 
+    reference_analysis.add_branches(output_tree);
+
     const char* analysis_phase = build_events ? "Building and analyzing events"
                                               : "Analyzing individual signals";
     Progress analysis_progress(analysis_phase, static_cast<Long64_t>(timed_hits.size()));
     std::size_t event_number = 0;
     for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
         event.clear();
-        if (event_builder && event_trigger.enabled) {
-            trigger_index = event_builder->trigger_index(event_number);
-        }
+        reference_analysis.clear_event();
+        trigger_index = -1;
+        const int packed_anchor = event_builder && event_trigger.enabled
+            ? event_builder->trigger_index(event_number) : -1;
         const std::size_t end = event_builder ? event_builder->event_end(event_number) : first + 1;
         for (std::size_t index = first; index < end; ++index) {
             const auto& raw = timed_hits[index];
@@ -439,11 +460,16 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 break;
             case ana::DetectorType::BGO:
                 break;
-            case ana::DetectorType::Other:
-                break;
+            case ana::DetectorType::ReferenceSignal:
+                reference_analysis.analyze(address.detector_seg, raw.timestamp_ns,
+                                           raw.corrected_ns, *input_waveform);
+                continue;
             case ana::DetectorType::Unclassified:
             default:
                 break;
+            }
+            if (packed_anchor >= 0 && index - first == static_cast<std::size_t>(packed_anchor)) {
+                trigger_index = static_cast<int>(event.module.size());
             }
             event.module.push_back(raw.module);
             event.channel.push_back(raw.channel);
@@ -464,13 +490,17 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             throw std::runtime_error("Cannot write coincidence event");
         }
         if (event_builder) {
-            event_builder->record_event(event_number, first, end);
+            event_builder->record_event(event_number, first, end, event.multiplicity);
         }
         first = end;
         analysis_progress.update(static_cast<Long64_t>(first));
         if (monitor) {
             monitor->update("Analyzing signals", first, timed_hits.size());
         }
+    }
+
+    if (event_builder) {
+        reference_analysis.print_summary();
     }
 
     if (timed_hits.empty()) {
@@ -494,8 +524,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 throw std::runtime_error("Cannot write trigger windows");
             }
         }
-        if (output.WriteTObject(&window) <= 0) {
-            throw std::runtime_error("Cannot write coincidence window");
+        const TParameter<double> reference_shift("reference_time_shift_ns", -reference_time_advance_ns);
+        if (output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0) {
+            throw std::runtime_error("Cannot write coincidence settings");
         }
     }
     silicon_analysis.write(output);
