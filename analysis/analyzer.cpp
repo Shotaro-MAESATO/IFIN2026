@@ -40,10 +40,10 @@ void stop_monitor(int)
 
 class OnlineMonitor {
 public:
-    OnlineMonitor(int port, ana::SiliconAnalysis& silicon)
+    OnlineMonitor(int port, const std::string& address, ana::SiliconAnalysis& silicon)
         : silicon(silicon),
-          server(("http:" + std::to_string(port) + "?loopback;ro;noglobal").c_str()),
-          url("http://127.0.0.1:" + std::to_string(port) + "/")
+          server(server_options(port, address).c_str()),
+          url("http://" + (address.empty() ? "127.0.0.1" : address) + ":" + std::to_string(port) + "/")
     {
         if (!server.IsAnyEngine()) {
             throw std::runtime_error("Cannot start HTTP server on port " + std::to_string(port));
@@ -51,15 +51,11 @@ public:
         server.SetTimer(0);
         server.Register("analysis", &status);
         silicon.register_histograms(server);
-        // The command sets a private flag. The analysis thread owns all histogram updates.
-        const auto request_address = reinterpret_cast<std::uintptr_t>(&reset_request);
-        const auto action = "reinterpret_cast<TNamed*>(" + std::to_string(request_address)
-            + "ULL)->SetTitle(\"requested\")";
-        constexpr const char* reset_command = "/ResetHistograms";
-        if (!server.RegisterCommand(reset_command, action.c_str(), "button;rootsys/icons/ed_delete.png")) {
-            throw std::runtime_error("Cannot register the histogram reset command");
+        if (address.empty() || address == "127.0.0.1") {
+            register_reset_command();
+        } else {
+            server.AddLocation("currentdir/", "/dev/null/");
         }
-        server.Restrict(reset_command, "allow=all");
         server.SetItemField("/", "_monitoring", "1000");
         server.SetItemField("/", "_layout", "grid2x2");
         server.SetItemField("/", "_drawitem",
@@ -122,6 +118,27 @@ public:
     }
 
 private:
+    static std::string server_options(int port, const std::string& address)
+    {
+        if (address.empty()) {
+            return "http:" + std::to_string(port) + "?loopback;ro;noglobal";
+        }
+        return "http:" + address + ":" + std::to_string(port) + "?dirlisting=no;ro;noglobal";
+    }
+
+    void register_reset_command()
+    {
+        // The command sets a private flag. The analysis thread owns all histogram updates.
+        const auto request_address = reinterpret_cast<std::uintptr_t>(&reset_request);
+        const auto action = "reinterpret_cast<TNamed*>(" + std::to_string(request_address)
+            + "ULL)->SetTitle(\"requested\")";
+        constexpr const char* reset_command = "/ResetHistograms";
+        if (!server.RegisterCommand(reset_command, action.c_str(), "button;rootsys/icons/ed_delete.png")) {
+            throw std::runtime_error("Cannot register the histogram reset command");
+        }
+        server.Restrict(reset_command, "allow=all");
+    }
+
     void service_requests()
     {
         server.ProcessRequests();
@@ -245,7 +262,7 @@ struct BuiltEvent {
 
 int ana::analyze_run(const char* input_path, const char* output_path, const char* lut_path,
                      bool build_events, Long64_t alignment_entries, double coincidence_window_ns,
-                     int online_port)
+                     int online_port, const std::string& online_address)
 {
     TFile input(input_path, "READ");
     if (input.IsZombie()) {
@@ -284,7 +301,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     std::unique_ptr<EventBuilder> event_builder;
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
-        monitor = std::make_unique<OnlineMonitor>(online_port, silicon_analysis);
+        monitor = std::make_unique<OnlineMonitor>(online_port, online_address, silicon_analysis);
     }
     tree->SetBranchStatus("*", false);
     for (const auto* leaf : {static_cast<const TLeaf*>(module),

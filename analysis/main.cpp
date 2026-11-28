@@ -1,22 +1,76 @@
 #include "inc/analyzer.hpp"
 
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+
 #include <charconv>
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace {
+
+std::string detect_lan_address()
+{
+    ifaddrs* interfaces = nullptr;
+    if (getifaddrs(&interfaces) != 0) {
+        throw std::runtime_error("Cannot list network interfaces");
+    }
+    const std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> addresses(interfaces, freeifaddrs);
+    std::string selected;
+    int best_priority = -1;
+    for (auto* interface = addresses.get(); interface; interface = interface->ifa_next) {
+        if (!interface->ifa_addr || interface->ifa_addr->sa_family != AF_INET
+            || !(interface->ifa_flags & IFF_UP) || !(interface->ifa_flags & IFF_RUNNING)
+            || (interface->ifa_flags & (IFF_LOOPBACK | IFF_POINTOPOINT))) {
+            continue;
+        }
+
+        const auto* address = reinterpret_cast<const sockaddr_in*>(interface->ifa_addr);
+        const auto ipv4 = ntohl(address->sin_addr.s_addr);
+        const bool private_address = (ipv4 >> 24) == 10 || (ipv4 >> 20) == 0xac1
+            || (ipv4 >> 16) == 0xc0a8;
+        if (!private_address) {
+            continue;
+        }
+
+        const std::string name = interface->ifa_name;
+        const bool physical_interface = name.rfind("en", 0) == 0 || name.rfind("eth", 0) == 0
+            || name.rfind("wl", 0) == 0;
+        const int priority = physical_interface ? 1 : 0;
+        if (priority <= best_priority) {
+            continue;
+        }
+
+        char buffer[INET_ADDRSTRLEN]{};
+        if (inet_ntop(AF_INET, &address->sin_addr, buffer, sizeof(buffer))) {
+            selected = buffer;
+            best_priority = priority;
+        }
+    }
+    if (selected.empty()) {
+        throw std::runtime_error("No active private IPv4 address found; specify --bind IPv4");
+    }
+    return selected;
+}
+
+} // namespace
 
 int main(int argc, char* argv[])
 {
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
-                  << " [-b] [--online PORT] [input.root [output.root [lut/modules.txt]]]" << '\n';
+                  << " [-b] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
         return 1;
     };
     bool build_events = false;
     int online_port = 0;
+    std::string online_address;
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
@@ -29,13 +83,21 @@ int main(int argc, char* argv[])
                 || online_port < 1 || online_port > 65535) {
                 return usage();
             }
+        } else if (argument == "--bind" && online_address.empty() && i + 1 < argc) {
+            online_address = argv[++i];
+            in_addr address{};
+            if (online_address != "auto"
+                && (inet_pton(AF_INET, online_address.c_str(), &address) != 1
+                    || address.s_addr == INADDR_ANY)) {
+                return usage();
+            }
         } else if (!argument.empty() && argument.front() != '-') {
             paths.push_back(argument);
         } else {
             return usage();
         }
     }
-    if (paths.size() > 3) {
+    if (paths.size() > 3 || (!online_address.empty() && online_port == 0)) {
         return usage();
     }
 
@@ -45,6 +107,9 @@ int main(int argc, char* argv[])
     const char* lut_path = paths.size() == 3 ? paths[2].c_str() : "lut/modules.txt";
 
     try {
+        if (online_port != 0 && (online_address.empty() || online_address == "auto")) {
+            online_address = detect_lan_address();
+        }
         std::string output_path;
         if (paths.size() >= 2) {
             output_path = paths[1];
@@ -66,7 +131,7 @@ int main(int argc, char* argv[])
         std::cerr << "Mode: " << (build_events ? "event build" : "singles") << '\n';
         // Read mapped signals, optionally align and group them, then analyze and write the ROOT output.
         return ana::analyze_run(input_path, output_path.c_str(), lut_path, build_events,
-                                alignment_entries, coincidence_window_ns, online_port);
+                                alignment_entries, coincidence_window_ns, online_port, online_address);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
