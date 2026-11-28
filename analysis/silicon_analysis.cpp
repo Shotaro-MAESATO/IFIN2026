@@ -32,6 +32,7 @@ struct HistogramAxis {
 constexpr HistogramAxis adc_hard_axis{595, 50.0, 6000.0};
 constexpr HistogramAxis adc_fir_axis{400, 0.0, 8000.0};
 constexpr HistogramAxis energy_axis{600, 0.0, 12.0};
+constexpr HistogramAxis timing_cfd_axis{4096, 0.0, 4096.0};
 constexpr HistogramAxis correlation_energy_axis{240, 0.0, 12.0};
 constexpr HistogramAxis amax_hard_axis{256, 0.0, 65536.0};
 constexpr HistogramAxis amax_axis{200, 0.0, 1.0};
@@ -68,6 +69,7 @@ struct SiliconSegmentHistograms {
     std::unique_ptr<TH2I> adc_hard;
     std::unique_ptr<TH2I> adc_fir;
     std::unique_ptr<TH2I> energy;
+    std::unique_ptr<TH2I> timing_cfd;
     SiliconCorrelations correlations;
     std::array<SiliconCorrelations, channels_per_segment> channel_correlations;
 };
@@ -178,6 +180,7 @@ struct SiliconAnalysis::State {
             visit("silicon/spectra", *histograms.adc_hard);
             visit("silicon/spectra", *histograms.adc_fir);
             visit("silicon/spectra", *histograms.energy);
+            visit("silicon/timing_cfd", *histograms.timing_cfd);
 
             const auto directory = "silicon/amax_energy/seg" + std::to_string(segment);
             visit(directory.c_str(), *histograms.correlations.amax_hard);
@@ -212,6 +215,10 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
             name + "_energy",
             "Calibrated energy by channel - " + detector_label + ";Silicon channel;Energy (MeV)",
             channel_axis, energy_axis);
+
+        histograms.timing_cfd = make_histogram(
+            name, "CFD timing by channel - " + detector_label + ";si_ch;CFD timing (samples)",
+            channel_axis, timing_cfd_axis);
 
         const auto hard_title = "Hardware Amax vs calibrated energy - " + detector_label;
         const auto soft_title = "Soft " + segment_label;
@@ -256,6 +263,9 @@ SiliconEvent SiliconAnalysis::analyze(const DetectorAddress& address, ModuleChan
 
     auto& segment_histograms = state->energy_histograms[event.seg - 1];
     segment_histograms.adc_hard->Fill(event.channel, adc);
+    if (std::isfinite(event.timing_cfd) && event.timing_cfd >= 0.0) {
+        segment_histograms.timing_cfd->Fill(event.channel, event.timing_cfd);
+    }
     if (std::isfinite(event.adc_fir)) {
         segment_histograms.adc_fir->Fill(event.channel, event.adc_fir);
     }

@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Run from the analysis directory. Build manually before running:
+#   make analyzer
+#   ./ana.sh 0020     # Analyze individual signals from data/run0020.root.
+#   ./ana.sh 0020 -b  # Build coincidence events from data/run0020.root.
+# Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
+
 set -euo pipefail
 
 run_number="${1-0020}"
@@ -27,7 +33,11 @@ output="rootfile/$filename"
 if [[ "$mode" == -b ]]; then
     output="rootfile/event${run_id}.root"
 fi
-make analyzer
+if [[ ! -x ./analyzer ]]; then
+    printf 'Analyzer not found. Run make analyzer in %s first.\n' "$PWD" >&2
+    exit 1
+fi
+
 stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
 staged_output="$stage_dir/${output##*/}"
 trap 'rm -f -- "$staged_output"; rmdir -- "$stage_dir"' EXIT

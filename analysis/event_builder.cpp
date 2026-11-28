@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -36,7 +37,7 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
 
     std::vector<double> reference;
     for (const auto& hit : reference_buffer->second) {
-        if (hit.entry < scan_entries) {
+        if (hit.use_for_alignment && hit.entry < scan_entries) {
             reference.push_back(hit.timestamp_ns);
         }
     }
@@ -64,6 +65,9 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         for (const auto& hit : hits) {
             if (hit.entry >= scan_entries) {
                 break;
+            }
+            if (!hit.use_for_alignment) {
+                continue;
             }
             const double earliest_ns = hit.timestamp_ns - search_ns + 2.0;
             const double latest_ns = hit.timestamp_ns + search_ns - 2.0;
@@ -127,6 +131,42 @@ std::vector<TimedHit> merge_module_hits(const ModuleBuffers& buffers)
     return merged;
 }
 
+void group_around_triggers(std::vector<TimedHit>& hits, const EventTriggerConfig& trigger,
+                          std::vector<std::size_t>& event_ends, std::vector<int>& trigger_indices)
+{
+    std::vector<TimedHit> packed_hits;
+    packed_hits.reserve(hits.size());
+    std::size_t first_unused = 0;
+    for (std::size_t anchor = 0; anchor < hits.size();) {
+        if (!hits[anchor].is_trigger) {
+            ++anchor;
+            continue;
+        }
+
+        const double trigger_time = hits[anchor].corrected_ns;
+        while (first_unused < anchor
+               && trigger_time - hits[first_unused].corrected_ns > trigger.before_ns) {
+            ++first_unused;
+        }
+
+        std::size_t end = anchor + 1;
+        while (end < hits.size() && hits[end].corrected_ns - trigger_time <= trigger.after_ns) {
+            ++end;
+        }
+
+        trigger_indices.push_back(static_cast<int>(anchor - first_unused));
+        packed_hits.insert(packed_hits.end(), hits.begin() + first_unused, hits.begin() + end);
+        event_ends.push_back(packed_hits.size());
+        first_unused = end;
+        anchor = end;
+    }
+
+    if (event_ends.empty()) {
+        throw std::runtime_error("No signal matched the configured event trigger");
+    }
+    hits = std::move(packed_hits);
+}
+
 struct CoincidenceHistograms {
     static constexpr int events_per_bin = 1000;
 
@@ -136,13 +176,14 @@ struct CoincidenceHistograms {
     TH1D module_offsets;
 
     CoincidenceHistograms(double window_ns, std::size_t event_count, int max_multiplicity,
-                         const std::map<int, ana::ModuleTiming>& timing)
-        : directory_name(make_name(window_ns)),
+                         const std::map<int, ana::ModuleTiming>& timing, const EventTriggerConfig& trigger)
+        : directory_name(make_name(window_ns, trigger)),
           event_time_span("event_time_span",
                           "Corrected time span per built event;Event number;Time span [ns]",
                           event_bins(event_count), 0,
                           static_cast<double>(event_bins(event_count)) * events_per_bin,
-                          std::max(1, static_cast<int>(std::ceil(window_ns))), 0, window_ns),
+                          std::max(1, static_cast<int>(std::ceil(window_ns))), 0,
+                          trigger.enabled ? std::nextafter(window_ns, std::numeric_limits<double>::infinity()) : window_ns),
           multiplicity("multi", "Built event multiplicity;Signals per event;Events",
                        max_multiplicity, 0.5, max_multiplicity + 0.5),
           module_offsets("module_time_offsets", "Offsets added to raw timestamps;Module;Offset [ns]",
@@ -180,10 +221,14 @@ private:
         return std::max(1, static_cast<int>((count + events_per_bin - 1) / events_per_bin));
     }
 
-    static std::string make_name(double window_ns)
+    static std::string make_name(double window_ns, const EventTriggerConfig& trigger)
     {
         std::ostringstream name;
-        name << "coin_" << window_ns << "ns";
+        if (trigger.enabled) {
+            name << "coin_pre" << trigger.before_ns << "ns_post" << trigger.after_ns << "ns";
+        } else {
+            name << "coin_" << window_ns << "ns";
+        }
         return name.str();
     }
 };
@@ -194,12 +239,23 @@ struct EventBuilder::State {
     std::map<int, ModuleTiming> timing;
     std::vector<TimedHit> hits;
     std::vector<std::size_t> event_ends;
+    std::vector<int> trigger_indices;
     std::unique_ptr<CoincidenceHistograms> histograms;
 };
 
-EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns)
+EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns,
+                           const EventTriggerConfig& trigger)
     : state(std::make_unique<State>())
 {
+    if (trigger.enabled && trigger.sources.empty()) {
+        throw std::invalid_argument("At least one event trigger source must be configured");
+    }
+    if (trigger.enabled && (!std::isfinite(trigger.before_ns) || !std::isfinite(trigger.after_ns)
+        || trigger.before_ns < 0.0 || trigger.after_ns < 0.0
+        || !std::isfinite(trigger.before_ns + trigger.after_ns)
+        || trigger.before_ns + trigger.after_ns <= 0.0)) {
+        throw std::invalid_argument("Trigger windows must be finite and nonnegative with positive total width");
+    }
     state->timing = synchronize_modules(buffers, alignment_entries);
     for (const auto& [module, result] : state->timing) {
         std::cout << "Module " << module << " timestamp offset: " << result.offset_ns << " ns\n";
@@ -208,19 +264,29 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, do
     std::cerr << "Sorting aligned signals\n";
     state->hits = merge_module_hits(buffers);
     const auto& hits = state->hits;
-    int max_multiplicity = 1;
-    for (std::size_t first = 0; first < hits.size();) {
-        std::size_t end = first + 1;
-        const double start_ns = hits[first].corrected_ns;
-        while (end < hits.size() && hits[end].corrected_ns - start_ns < window_ns) {
-            ++end;
+    if (trigger.enabled) {
+        group_around_triggers(state->hits, trigger, state->event_ends, state->trigger_indices);
+        window_ns = trigger.before_ns + trigger.after_ns;
+    } else {
+        for (std::size_t first = 0; first < hits.size();) {
+            std::size_t end = first + 1;
+            const double start_ns = hits[first].corrected_ns;
+            while (end < hits.size() && hits[end].corrected_ns - start_ns < window_ns) {
+                ++end;
+            }
+            state->event_ends.push_back(end);
+            first = end;
         }
-        state->event_ends.push_back(end);
+    }
+
+    int max_multiplicity = 1;
+    std::size_t first = 0;
+    for (const auto end : state->event_ends) {
         max_multiplicity = std::max(max_multiplicity, static_cast<int>(end - first));
         first = end;
     }
     state->histograms = std::make_unique<CoincidenceHistograms>(
-        window_ns, state->event_ends.size(), max_multiplicity, state->timing);
+        window_ns, state->event_ends.size(), max_multiplicity, state->timing, trigger);
 }
 
 EventBuilder::~EventBuilder() = default;
@@ -228,6 +294,11 @@ EventBuilder::~EventBuilder() = default;
 const std::vector<TimedHit>& EventBuilder::hits() const
 {
     return state->hits;
+}
+
+int EventBuilder::trigger_index(std::size_t event_number) const
+{
+    return state->trigger_indices.at(event_number);
 }
 
 std::size_t EventBuilder::event_end(std::size_t event_number) const

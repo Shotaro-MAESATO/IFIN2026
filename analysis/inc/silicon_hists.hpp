@@ -34,6 +34,7 @@ inline std::unique_ptr<TH2Poly> make_annular_hist(
 {
     auto histogram = std::make_unique<TH2Poly>(name, title, -50, 50, -50, 50);
     histogram->SetDirectory(nullptr);
+    histogram->SetOption("COLZ L");
     constexpr int arc_points = 361;
     const double radial_step = (outer_radius - inner_radius) / ring_count;
 

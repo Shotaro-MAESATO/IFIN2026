@@ -31,16 +31,15 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
     }
     namespace fs = std::filesystem;
     const auto directory = fs::absolute(__FILE__).parent_path();
-    const auto executable = directory / "analyzer";
-    if (gSystem->AccessPathName(executable.c_str(), kExecutePermission)) {
-        throw std::runtime_error("Build the analyzer first with make -C " + directory.string());
-    }
-
     std::ostringstream run;
     run << std::setw(4) << std::setfill('0') << run_number;
     const auto input = "data/run" + run.str() + ".root";
     if (!fs::is_regular_file(directory / input)) {
         throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
+    }
+    const auto build_command = "make -C " + quote_shell_argument(directory.string()) + " analyzer";
+    if (gSystem->Exec(build_command.c_str()) != 0) {
+        throw std::runtime_error("Could not build the online analyzer");
     }
     const auto default_output = std::string("rootfile/") + (build_events ? "event" : "run")
         + run.str() + "_online.root";

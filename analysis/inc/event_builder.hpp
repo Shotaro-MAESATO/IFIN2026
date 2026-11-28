@@ -1,6 +1,8 @@
 #ifndef ANA_EVENT_BUILDER_HPP
 #define ANA_EVENT_BUILDER_HPP
 
+#include "event_trigger_config.hpp"
+
 #include <RtypesCore.h>
 
 #include <functional>
@@ -19,16 +21,20 @@ struct TimedHit {
     int channel;
     double timestamp_ns;
     double corrected_ns;
+    bool is_trigger = false;
+    bool use_for_alignment = true;
 };
 
 using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
 
 class EventBuilder {
 public:
-    EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns);
+    EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries, double window_ns,
+                 const EventTriggerConfig& trigger);
     ~EventBuilder();
 
     const std::vector<TimedHit>& hits() const;
+    int trigger_index(std::size_t event_number) const;
     std::size_t event_end(std::size_t event_number) const;
     const std::string& histogram_directory() const;
     void record_event(std::size_t event_number, std::size_t first, std::size_t end);
