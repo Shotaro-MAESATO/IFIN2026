@@ -63,12 +63,12 @@ inline std::unique_ptr<TH2Poly> make_annular_hist(
 
 [[nodiscard]] inline std::unique_ptr<TH2Poly> make_ohmic_hist()
 {
-    return detail::make_annular_hist("ohmic", "S1 Ohmic (upstream view, LUT seg 5, channels 0-15 CCW from 12 o'clock);x [mm];y [mm]", 1, 16);
+    return detail::make_annular_hist("ohmic", "S1 Ohmic (upstream view);x [mm];y [mm]", 1, 16);
 }
 
 [[nodiscard]] inline std::unique_ptr<TH2Poly> make_junction_hist()
 {
-    return detail::make_annular_hist("junction", "S1 Junction (upstream view, segments 0-3 CCW from 12 o'clock, strips 0-15 inner to outer);x [mm];y [mm]", 16, 4);
+    return detail::make_annular_hist("junction", "S1 Junction (upstream view);x [mm];y [mm]", 16, 4);
 }
 
 inline void fill_silicon_hit(TH2Poly& ohmic, TH2Poly& junction, int seg, int channel)

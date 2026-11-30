@@ -38,8 +38,8 @@ public:
     int trigger_index(std::size_t event_number) const;
     std::size_t event_end(std::size_t event_number) const;
     const std::string& histogram_directory() const;
-    void record_event(std::size_t event_number, std::size_t first, std::size_t end, int multiplicity);
-    void visit_histograms(const std::function<void(TH1&)>& visitor);
+    void record_event(std::size_t event_number, std::size_t first, std::size_t end, int silicon_size, int labr_size);
+    void visit_histograms(const std::function<void(const char*, TH1&)>& visitor);
 
 private:
     struct State;

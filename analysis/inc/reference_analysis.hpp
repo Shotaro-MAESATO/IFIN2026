@@ -22,6 +22,8 @@ public:
     void clear_event();
     void analyze(int board, double timestamp_ns, double corrected_ns,
                  const std::vector<Short_t>& waveform);
+    bool finalize_event(bool build_events);
+    double corrected_time_ns(int board) const;
     void print_summary(bool build_events) const;
     void register_histograms(THttpServer& server) const;
     void write_histograms(TDirectory& output) const;

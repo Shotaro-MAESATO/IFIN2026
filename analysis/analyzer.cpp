@@ -1,5 +1,6 @@
 #include "inc/analyzer.hpp"
 #include "inc/silicon_analysis.hpp"
+#include "inc/labr_analysis.hpp"
 #include "inc/detector_id_lookup.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/event_builder.hpp"
@@ -18,7 +19,6 @@
 #include <TLeaf.h>
 #include <TTree.h>
 
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -35,6 +35,14 @@
 
 namespace {
 
+constexpr const char* online_analysis_directory = "analysis";
+
+std::string online_event_build_directory(const std::string& coin_directory)
+{
+    return std::string("build_stats")
+        + coin_directory.substr(std::string_view("coin").size());
+}
+
 volatile std::sig_atomic_t monitor_interrupted = 0;
 
 void stop_monitor(int)
@@ -44,10 +52,12 @@ void stop_monitor(int)
 
 class OnlineMonitor {
 public:
-    OnlineMonitor(int port, const std::string& address, ana::SiliconAnalysis& silicon,
-                  ana::ReferenceAnalysis& reference)
+    OnlineMonitor(int port, const std::string& address, bool build_events,
+                  ana::SiliconAnalysis& silicon,
+                  ana::ReferenceAnalysis& reference, ana::LaBrAnalysis& labr)
         : silicon(silicon),
           reference(reference),
+          labr(labr),
           server(server_options(port, address).c_str()),
           url("http://" + (address.empty() ? "127.0.0.1" : address) + ":" + std::to_string(port) + "/")
     {
@@ -55,9 +65,10 @@ public:
             throw std::runtime_error("Cannot start HTTP server on port " + std::to_string(port));
         }
         server.SetTimer(0);
-        server.Register("analysis", &status);
-        silicon.register_histograms(server);
-        reference.register_histograms(server);
+        server.Register(online_analysis_directory, &status);
+        if (!build_events) {
+            register_detector_histograms();
+        }
         if (address.empty() || address == "127.0.0.1") {
             register_reset_command();
         } else {
@@ -66,9 +77,9 @@ public:
         server.SetItemField("/", "_monitoring", "1000");
         server.SetItemField("/", "_layout", "grid2x2");
         server.SetItemField("/", "_drawitem",
-                            "[Objects/silicon/hit/hitmap_seg,Objects/silicon/hit/junction,"
-                            "Objects/silicon/hit/ohmic,Objects/silicon/silicon_quadrant_comparison]");
-        server.SetItemField("/", "_drawopt", "[hist,colz l,colz l,colz text]");
+                            "[Objects/reference/ref_event_status,Objects/silicon/hit/silicon_hit_comparison,"
+                            "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction]");
+        server.SetItemField("/", "_drawopt", "[hist,colz text,colz l,colz l]");
         monitor_interrupted = 0;
         previous_handler = std::signal(SIGINT, stop_monitor);
         std::cerr << "Online monitor: " << url << '\n';
@@ -96,22 +107,38 @@ public:
         next_update = now + std::chrono::milliseconds(100);
     }
 
-    void register_coincidence_histogram(const char* directory, TH1& histogram)
+    void register_event_build_histograms(ana::EventBuilder& builder)
     {
-        if (!server.Register(directory, &histogram)) {
-            throw std::runtime_error("Cannot register coincidence histogram");
-        }
+        const auto& coin_directory = builder.histogram_directory();
+        const auto stats_directory = online_event_build_directory(coin_directory);
+        auto register_histogram = [&](const char* directory, TH1& histogram) {
+            if (!server.Register(directory, &histogram)) {
+                throw std::runtime_error("Cannot register event build histogram");
+            }
+        };
+
+        builder.visit_histograms([&](const char* directory, TH1& histogram) {
+            if (coin_directory == directory) {
+                register_histogram(stats_directory.c_str(), histogram);
+            }
+        });
+        register_detector_histograms();
+        builder.visit_histograms([&](const char* directory, TH1& histogram) {
+            if (coin_directory != directory) {
+                register_histogram(directory, histogram);
+            }
+        });
     }
 
     void show_coincidence_panels(const std::string& directory)
     {
-        const auto prefix = "Objects/" + directory;
-        const auto items = "[Objects/silicon/hit/hitmap_seg,Objects/silicon/hit/junction,"
-            "Objects/silicon/hit/ohmic,Objects/silicon/silicon_quadrant_comparison,"
-            + prefix + "/multi," + prefix + "/trigger_time_vs_event]";
+        const auto prefix = "Objects/" + online_event_build_directory(directory);
+        const auto items = "[Objects/reference/ref_event_status,Objects/silicon/hit/multi,"
+            "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction,"
+            "Objects/silicon/hit/silicon_hit_comparison," + prefix + "/trigger_time_vs_event]";
         server.SetItemField("/", "_layout", "grid2x3");
         server.SetItemField("/", "_drawitem", items.c_str());
-        server.SetItemField("/", "_drawopt", "[hist,colz l,colz l,colz text,hist,colz]");
+        server.SetItemField("/", "_drawopt", "[hist,hist,colz l,colz l,colz text,colz]");
     }
 
     void wait_for_interrupt(Long64_t processed)
@@ -125,6 +152,13 @@ public:
     }
 
 private:
+    void register_detector_histograms()
+    {
+        silicon.register_histograms(server);
+        labr.register_histograms(server);
+        reference.register_histograms(server);
+    }
+
     static std::string server_options(int port, const std::string& address)
     {
         if (address.empty()) {
@@ -152,6 +186,7 @@ private:
         if (std::string_view(reset_request.GetTitle()) == "requested") {
             silicon.reset_histograms();
             reference.reset_histograms();
+            labr.reset_histograms();
             reset_request.SetTitle("");
             std::cerr << "Online analysis histograms reset\n";
         }
@@ -159,6 +194,7 @@ private:
 
     ana::SiliconAnalysis& silicon;
     ana::ReferenceAnalysis& reference;
+    ana::LaBrAnalysis& labr;
     TNamed status{"status", "Starting"};
     TNamed reset_request{"reset_request", ""};
     THttpServer server;
@@ -226,7 +262,10 @@ private:
 
 TDirectory& make_directory(TDirectory& parent, const char* name)
 {
-    auto* directory = parent.mkdir(name);
+    auto* directory = parent.GetDirectory(name);
+    if (!directory) {
+        directory = parent.mkdir(name);
+    }
     if (!directory) {
         throw std::runtime_error(std::string("Cannot create ROOT directory: ") + name);
     }
@@ -238,34 +277,6 @@ TLeaf* find_scalar_leaf(TTree& tree, const char* name)
     auto* leaf = tree.GetLeaf(name);
     return leaf && !leaf->GetLeafCount() && leaf->GetLenStatic() == 1 ? leaf : nullptr;
 }
-
-struct BuiltEvent {
-    int multiplicity = 0;
-    std::vector<int> module, channel, si_seg, si_ch;
-    std::vector<UShort_t> adc;
-    std::vector<double> timestamp_ns, timestamp_corrected_ns, energy;
-    std::vector<double> timing_cfd, adc_fir, amax;
-    std::vector<std::vector<ULong64_t>> amax_hard;
-    std::vector<std::vector<Short_t>> waveform;
-
-    void clear()
-    {
-        multiplicity = 0;
-        module.clear();
-        channel.clear();
-        si_seg.clear();
-        si_ch.clear();
-        adc.clear();
-        timestamp_ns.clear();
-        timestamp_corrected_ns.clear();
-        energy.clear();
-        amax_hard.clear();
-        waveform.clear();
-        timing_cfd.clear();
-        adc_fir.clear();
-        amax.clear();
-    }
-};
 
 } // namespace
 
@@ -313,10 +324,11 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     ana::SiliconAnalysis silicon_analysis("calib/silicon/param/calib_param.txt");
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis;
+    LaBrAnalysis labr_analysis;
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
-        monitor = std::make_unique<OnlineMonitor>(online_port, online_address, silicon_analysis,
-                                                  reference_analysis);
+        monitor = std::make_unique<OnlineMonitor>(online_port, online_address, build_events, silicon_analysis,
+                                                  reference_analysis, labr_analysis);
     }
     tree->SetBranchStatus("*", false);
     for (const auto* leaf : {static_cast<const TLeaf*>(module),
@@ -382,11 +394,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             std::move(buffers), alignment_entries, event_trigger,
             -reference_time_advance_ns);
         if (monitor) {
-            const auto& directory = event_builder->histogram_directory();
-            event_builder->visit_histograms([&](TH1& histogram) {
-                monitor->register_coincidence_histogram(directory.c_str(), histogram);
-            });
-            monitor->show_coincidence_panels(directory);
+            monitor->register_event_build_histograms(*event_builder);
+            monitor->show_coincidence_panels(event_builder->histogram_directory());
         }
     }
     const auto& timed_hits = event_builder ? event_builder->hits() : singles;
@@ -402,7 +411,6 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         throw std::runtime_error("Cannot bind user_info or analog_probe1");
     }
 
-    BuiltEvent event;
     int trigger_index = -1;
     std::unique_ptr<OnlineOutput> online_output;
     if (monitor) {
@@ -419,23 +427,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         throw std::runtime_error("Cannot create trigger index branch");
     }
 
-    if (!output_tree.Branch("multi", &event.multiplicity, "multi/I")
-        || !output_tree.Branch("module", &event.module)
-        || !output_tree.Branch("channel", &event.channel)
-        || !output_tree.Branch("timestamp_ns", &event.timestamp_ns)
-        || !output_tree.Branch("timestamp_corrected_ns", &event.timestamp_corrected_ns)
-        || !output_tree.Branch("adc_hard", &event.adc)
-        || !output_tree.Branch("energy_hard", &event.energy)
-        || !output_tree.Branch("amax_hard", &event.amax_hard)
-        || !output_tree.Branch("waveform", &event.waveform)
-        || !output_tree.Branch("si_seg", &event.si_seg)
-        || !output_tree.Branch("si_ch", &event.si_ch)
-        || !output_tree.Branch("timing", &event.timing_cfd)
-        || !output_tree.Branch("adc_fir", &event.adc_fir)
-        || !output_tree.Branch("amax", &event.amax)) {
-        throw std::runtime_error("Cannot create coincidence output branches");
-    }
-
+    silicon_analysis.add_branches(output_tree);
+    labr_analysis.add_branches(output_tree);
     reference_analysis.add_branches(output_tree);
 
     const char* analysis_phase = build_events ? "Building and analyzing events"
@@ -443,7 +436,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     Progress analysis_progress(analysis_phase, static_cast<Long64_t>(timed_hits.size()));
     std::size_t event_number = 0;
     for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
-        event.clear();
+        silicon_analysis.clear_event();
+        labr_analysis.clear_event();
         reference_analysis.clear_event();
         trigger_index = -1;
         const int packed_anchor = event_builder
@@ -451,56 +445,54 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         const std::size_t end = event_builder ? event_builder->event_end(event_number) : first + 1;
         for (std::size_t index = first; index < end; ++index) {
             const auto& raw = timed_hits[index];
-            if (adc->GetBranch()->GetEntry(raw.entry) <= 0 || user_info_branch->GetEntry(raw.entry) <= 0
-                || waveform_branch->GetEntry(raw.entry) <= 0) {
+            const auto& address = lut.at({raw.module, raw.channel});
+            const auto detector_type = static_cast<ana::DetectorType>(address.detector_id);
+            const bool is_labr = detector_type == ana::DetectorType::LaBr;
+            if (adc->GetBranch()->GetEntry(raw.entry) <= 0
+                || (!is_labr && (user_info_branch->GetEntry(raw.entry) <= 0
+                                 || waveform_branch->GetEntry(raw.entry) <= 0))) {
                 throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
             }
-            const auto& address = lut.at({raw.module, raw.channel});
             const auto adc_value = static_cast<UShort_t>(adc->GetValue());
-            ana::SiliconEvent silicon;
-            switch (static_cast<ana::DetectorType>(address.detector_id)) {
-            case ana::DetectorType::Silicon:
-                silicon = silicon_analysis.analyze(address, {raw.module, raw.channel},
-                                                   adc_value, user_info[0], *input_waveform);
+            const bool is_reference = detector_type == DetectorType::ReferenceSignal;
+            if (packed_anchor >= 0 && !is_labr && !is_reference
+                && index - first == static_cast<std::size_t>(packed_anchor)) {
+                trigger_index = silicon_analysis.stored_hit_count();
+            }
+            switch (detector_type) {
+            case DetectorType::Silicon:
+                silicon_analysis.analyze(address, raw, adc_value, user_info, *input_waveform);
                 break;
-            case ana::DetectorType::LaBr:
+            case DetectorType::LaBr:
+                labr_analysis.analyze(address.detector_seg, raw.module, raw.channel,
+                                      raw.timestamp_ns, raw.corrected_ns, adc_value);
                 break;
-            case ana::DetectorType::BGO:
-                break;
-            case ana::DetectorType::ReferenceSignal:
+            case DetectorType::ReferenceSignal:
                 reference_analysis.analyze(address.detector_seg, raw.timestamp_ns,
                                            raw.corrected_ns, *input_waveform);
-                continue;
-            case ana::DetectorType::Unclassified:
+                break;
+            case DetectorType::BGO:
+            case DetectorType::Unclassified:
             default:
+                silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, *input_waveform);
                 break;
             }
-            if (packed_anchor >= 0 && index - first == static_cast<std::size_t>(packed_anchor)) {
-                trigger_index = static_cast<int>(event.module.size());
-            }
-            event.module.push_back(raw.module);
-            event.channel.push_back(raw.channel);
-            event.adc.push_back(adc_value);
-            event.timestamp_ns.push_back(raw.timestamp_ns);
-            event.timestamp_corrected_ns.push_back(raw.corrected_ns);
-            event.amax_hard.emplace_back(user_info, user_info + 4);
-            event.waveform.push_back(*input_waveform);
-            event.si_seg.push_back(silicon.seg);
-            event.si_ch.push_back(silicon.channel);
-            event.energy.push_back(silicon.energy);
-            event.timing_cfd.push_back(silicon.timing_cfd);
-            event.adc_fir.push_back(silicon.adc_fir);
-            event.amax.push_back(silicon.amax);
         }
-        event.multiplicity = static_cast<int>(event.module.size());
+
+        const bool ref_111 = reference_analysis.finalize_event(build_events);
+        if (build_events && ref_111) {
+            silicon_analysis.fill_time_resolution(reference_analysis);
+        }
+
+        const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0;
         // A standalone reference signal contributes to the CFD histograms only.
-        if (event_builder || event.multiplicity > 0) {
+        if (event_builder || has_output_hits) {
             if (output_tree.Fill() < 0) {
                 throw std::runtime_error("Cannot write output event");
             }
         }
         if (event_builder) {
-            event_builder->record_event(event_number, first, end, event.multiplicity);
+            event_builder->record_event(event_number, first, end, silicon_analysis.size(), labr_analysis.size());
         }
         first = end;
         analysis_progress.update(static_cast<Long64_t>(first));
@@ -515,9 +507,12 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         analysis_progress.update(0);
     }
     std::cerr << "Writing ROOT output: " << output_path << '\n';
+    silicon_analysis.write(output);
+    labr_analysis.write(output);
+    reference_analysis.write_histograms(output);
     if (event_builder) {
-        auto& directory = make_directory(output, event_builder->histogram_directory().c_str());
-        event_builder->visit_histograms([&](TH1& histogram) {
+        event_builder->visit_histograms([&](const char* path, TH1& histogram) {
+            auto& directory = make_directory(output, path);
             if (directory.WriteTObject(&histogram) <= 0) {
                 throw std::runtime_error("Cannot write coincidence histogram");
             }
@@ -534,8 +529,6 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             throw std::runtime_error("Cannot write coincidence settings");
         }
     }
-    silicon_analysis.write(output);
-    reference_analysis.write_histograms(output);
     if (monitor) {
         monitor->update("Writing ROOT output", timed_hits.size(), timed_hits.size(), true);
     }

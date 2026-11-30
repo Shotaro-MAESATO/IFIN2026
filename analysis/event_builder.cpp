@@ -172,11 +172,12 @@ struct CoincidenceHistograms {
 
     std::string directory_name;
     TH2I trigger_time_vs_event;
-    TH1I multiplicity;
+    TH1I silicon_multiplicity;
+    TH1I labr_multiplicity;
     TH1D module_offsets;
 
     CoincidenceHistograms(double window_ns, std::size_t event_count,
-                         int min_multiplicity, int max_multiplicity,
+                         int max_multiplicity,
                          const std::map<int, ana::ModuleTiming>& timing, const EventTriggerConfig& trigger)
         : directory_name(make_name(trigger)),
           trigger_time_vs_event(
@@ -186,8 +187,10 @@ struct CoincidenceHistograms {
               static_cast<double>(event_bins(event_count)) * events_per_bin,
               std::max(1, static_cast<int>(std::ceil(window_ns))), -trigger.before_ns,
               std::nextafter(trigger.after_ns, std::numeric_limits<double>::infinity())),
-          multiplicity("multi", "Built event multiplicity;Signals per event;Events",
-                       max_multiplicity - min_multiplicity + 1, min_multiplicity - 0.5, max_multiplicity + 0.5),
+          silicon_multiplicity("multi", "Silicon strip multiplicity;Silicon signals per event;Events",
+                       max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
+          labr_multiplicity("labr_multi", "LaBr multiplicity;LaBr signals per event;Events",
+                            max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
           module_offsets("module_time_offsets", "Offsets added to raw timestamps;Module;Offset [ns]",
                          timing.empty() ? 1 : timing.rbegin()->first + 1, -0.5,
                          timing.empty() ? 0.5 : timing.rbegin()->first + 0.5)
@@ -195,7 +198,9 @@ struct CoincidenceHistograms {
         trigger_time_vs_event.SetDirectory(nullptr);
         trigger_time_vs_event.SetStats(false);
         trigger_time_vs_event.SetOption("COLZ");
-        multiplicity.SetDirectory(nullptr);
+        silicon_multiplicity.SetDirectory(nullptr);
+        labr_multiplicity.SetDirectory(nullptr);
+        labr_multiplicity.SetName("multi");
         module_offsets.SetDirectory(nullptr);
         module_offsets.SetStats(false);
         for (const auto& [module, result] : timing) {
@@ -206,13 +211,14 @@ struct CoincidenceHistograms {
     template <typename Visitor>
     void visit(const std::map<int, ana::ModuleTiming>& timing, Visitor visitor)
     {
-        visitor(module_offsets);
-        visitor(trigger_time_vs_event);
-        visitor(multiplicity);
+        visitor(directory_name.c_str(), module_offsets);
+        visitor(directory_name.c_str(), trigger_time_vs_event);
+        visitor("silicon/hit", silicon_multiplicity);
+        visitor("LaBr", labr_multiplicity);
         for (const auto& [module, result] : timing) {
             if (result.before) {
-                visitor(*result.before);
-                visitor(*result.after);
+                visitor(directory_name.c_str(), *result.before);
+                visitor(directory_name.c_str(), *result.after);
             }
         }
     }
@@ -280,18 +286,16 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
     const auto& hits = state->hits;
     const double window_ns = trigger.before_ns + trigger.after_ns;
 
-    int min_multiplicity = 1;
     int max_multiplicity = 1;
     std::size_t first = 0;
     for (const auto end : state->event_ends) {
         const auto count = std::count_if(hits.begin() + first, hits.begin() + end,
             [](const TimedHit& hit) { return !hit.is_reference; });
-        min_multiplicity = std::min(min_multiplicity, static_cast<int>(count));
         max_multiplicity = std::max(max_multiplicity, static_cast<int>(count));
         first = end;
     }
     state->histograms = std::make_unique<CoincidenceHistograms>(
-        window_ns, state->event_ends.size(), min_multiplicity, max_multiplicity, state->timing, trigger);
+        window_ns, state->event_ends.size(), max_multiplicity, state->timing, trigger);
 }
 
 EventBuilder::~EventBuilder() = default;
@@ -317,10 +321,11 @@ const std::string& EventBuilder::histogram_directory() const
 }
 
 void EventBuilder::record_event(std::size_t event_number, std::size_t first, std::size_t end,
-                                int multiplicity)
+                                int silicon_size, int labr_size)
 {
     const auto& hits = state->hits;
-    state->histograms->multiplicity.Fill(multiplicity);
+    state->histograms->silicon_multiplicity.Fill(silicon_size);
+    state->histograms->labr_multiplicity.Fill(labr_size);
     const auto anchor = first + static_cast<std::size_t>(trigger_index(event_number));
     const double trigger_time_ns = hits[anchor].corrected_ns;
     for (std::size_t index = first; index < end; ++index) {
@@ -328,7 +333,7 @@ void EventBuilder::record_event(std::size_t event_number, std::size_t first, std
     }
 }
 
-void EventBuilder::visit_histograms(const std::function<void(TH1&)>& visitor)
+void EventBuilder::visit_histograms(const std::function<void(const char*, TH1&)>& visitor)
 {
     state->histograms->visit(state->timing, visitor);
 }

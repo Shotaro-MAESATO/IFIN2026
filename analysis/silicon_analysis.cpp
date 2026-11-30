@@ -1,16 +1,21 @@
 #include "inc/silicon_analysis.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/TWaveformAnalysis.hpp"
+#include "inc/event_builder.hpp"
+#include "inc/reference_analysis.hpp"
+#include "reference_signal.hpp"
 #include "inc/filter/LPF_f15_N401.hpp"
 
 #include <TDirectory.h>
 #include <TH1I.h>
 #include <TH2I.h>
 #include <THttpServer.h>
+#include <TTree.h>
 
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -32,7 +37,8 @@ struct HistogramAxis {
 constexpr HistogramAxis adc_hard_axis{595, 50.0, 6000.0};
 constexpr HistogramAxis adc_fir_axis{400, 0.0, 8000.0};
 constexpr HistogramAxis energy_axis{600, 0.0, 12.0};
-constexpr HistogramAxis timing_cfd_axis{4096, 0.0, 4096.0};
+constexpr HistogramAxis timing_cfd_axis{500, 500.0, 1000.0};
+constexpr HistogramAxis time_resolution_axis{200, -50.0, 50.0};
 constexpr HistogramAxis correlation_energy_axis{240, 0.0, 12.0};
 constexpr HistogramAxis amax_hard_axis{256, 0.0, 65536.0};
 constexpr HistogramAxis amax_axis{200, 0.0, 1.0};
@@ -70,6 +76,7 @@ struct SiliconSegmentHistograms {
     std::unique_ptr<TH2I> adc_fir;
     std::unique_ptr<TH2I> energy;
     std::unique_ptr<TH2I> timing_cfd;
+    std::unique_ptr<TH2I> time_resolution;
     SiliconCorrelations correlations;
     std::array<SiliconCorrelations, channels_per_segment> channel_correlations;
 };
@@ -135,12 +142,12 @@ struct SiliconHistograms {
     }
 };
 
-std::unique_ptr<TH2I> make_silicon_quadrant_comparison()
+std::unique_ptr<TH2I> make_silicon_hit_comparison()
 {
     constexpr int quadrant_count = silicon_segment_count - 1;
     constexpr int ohmic_channels_per_quadrant = channels_per_segment / quadrant_count;
     auto comparison = std::make_unique<TH2I>(
-        "silicon_quadrant_comparison",
+        "silicon_hit_comparison",
         "Silicon hits (upstream view, CCW from 12 o'clock);Quadrant;Detector side",
         quadrant_count, -0.5, quadrant_count - 0.5, 2, -0.5, 1.5);
     comparison->SetDirectory(nullptr);
@@ -158,14 +165,74 @@ std::unique_ptr<TH2I> make_silicon_quadrant_comparison()
     return comparison;
 }
 
+struct SiliconHit {
+    int seg = -1;
+    int channel = -1;
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    double timing_cfd = std::numeric_limits<double>::quiet_NaN();
+    double adc_fir = std::numeric_limits<double>::quiet_NaN();
+    double amax = std::numeric_limits<double>::quiet_NaN();
+};
+
+struct SiliconOutput {
+    int silicon_count = 0;
+    std::vector<int> module, channel, segment, strip;
+    std::vector<double> ts_ns, ts_corr_ns, timing_ns;
+    std::vector<UShort_t> adc_hard;
+    std::vector<double> adc_fir, energy, amax;
+    std::vector<std::vector<ULong64_t>> amax_hard;
+    std::vector<std::vector<Short_t>> waveform;
+
+    void clear()
+    {
+        silicon_count = 0;
+        module.clear();
+        channel.clear();
+        segment.clear();
+        strip.clear();
+        ts_ns.clear();
+        ts_corr_ns.clear();
+        timing_ns.clear();
+        adc_hard.clear();
+        adc_fir.clear();
+        energy.clear();
+        amax_hard.clear();
+        amax.clear();
+        waveform.clear();
+    }
+
+    void append(const TimedHit& raw, const SiliconHit& hit, UShort_t adc,
+                const ULong64_t (&hardware_amax)[4], const std::vector<Short_t>& samples)
+    {
+        module.push_back(raw.module);
+        channel.push_back(raw.channel);
+        segment.push_back(hit.seg);
+        strip.push_back(hit.channel);
+        ts_ns.push_back(raw.timestamp_ns);
+        ts_corr_ns.push_back(raw.corrected_ns);
+        const double timing = hit.timing_cfd;
+        timing_ns.push_back(timing >= 0.0 ? timing * waveform_sample_period_ns : timing);
+        adc_hard.push_back(adc);
+        adc_fir.push_back(hit.adc_fir);
+        energy.push_back(hit.energy);
+        amax_hard.emplace_back(hardware_amax, hardware_amax + 4);
+        amax.push_back(hit.amax);
+        waveform.push_back(samples);
+    }
+};
+
 } // namespace
 
 struct SiliconAnalysis::State {
+    SiliconOutput output;
     SiliconCalibrations calibrations;
     art::WaveformAnalyzer waveform_analyzer;
     SiliconHistograms hits;
-    std::unique_ptr<TH2I> quadrant_comparison = make_silicon_quadrant_comparison();
+    std::unique_ptr<TH2I> hit_comparison = make_silicon_hit_comparison();
     std::array<SiliconSegmentHistograms, silicon_segment_count> energy_histograms;
+
+    SiliconHit analyze_hit(const DetectorAddress& address, ModuleChannel digitizer_channel,
+                           double adc, ULong64_t amax_hard, const std::vector<Short_t>& waveform);
 
     template <typename Visitor>
     void visit_histograms(Visitor visit)
@@ -174,13 +241,14 @@ struct SiliconAnalysis::State {
         visit("silicon/hit", hits.hitmap_seg);
         visit("silicon/hit", *hits.ohmic);
         visit("silicon/hit", *hits.junction);
-        visit("silicon", *quadrant_comparison);
+        visit("silicon/hit", *hit_comparison);
         for (int segment = 1; segment <= silicon_segment_count; ++segment) {
             const auto& histograms = energy_histograms[segment - 1];
             visit("silicon/spectra", *histograms.adc_hard);
             visit("silicon/spectra", *histograms.adc_fir);
             visit("silicon/spectra", *histograms.energy);
             visit("silicon/timing_cfd", *histograms.timing_cfd);
+            visit("silicon/time_resolution", *histograms.time_resolution);
 
             const auto directory = "silicon/amax_energy/seg" + std::to_string(segment);
             visit(directory.c_str(), *histograms.correlations.amax_hard);
@@ -220,7 +288,12 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
             name, "CFD timing by channel - " + detector_label + ";si_ch;CFD timing (samples)",
             channel_axis, timing_cfd_axis);
 
-        const auto hard_title = "Hardware Amax vs calibrated energy - " + detector_label;
+        histograms.time_resolution = make_histogram(
+            name, "Time resolution " + detector_label
+                + ";si_ch;Time difference [ns]",
+            channel_axis, time_resolution_axis);
+
+        const auto hard_title = "Hardware Amax vs Energy - " + detector_label;
         const auto soft_title = "Soft " + segment_label;
         histograms.correlations = make_correlations(
             "all", hard_title + " All channels", soft_title + " All");
@@ -236,62 +309,133 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
 
 SiliconAnalysis::~SiliconAnalysis() = default;
 
-SiliconEvent SiliconAnalysis::analyze(const DetectorAddress& address, ModuleChannel digitizer_channel,
-                                      double adc, ULong64_t amax_hard, const std::vector<Short_t>& waveform)
+void SiliconAnalysis::add_branches(TTree& tree)
 {
-    const auto coefficients = state->calibrations.find(digitizer_channel);
-    const auto* calibration = coefficients == state->calibrations.end()
+    auto& output = state->output;
+    if (!tree.Branch("event_size_si", &output.silicon_count, "event_size_si/I")
+        || !tree.Branch("module_si", &output.module)
+        || !tree.Branch("channel_si", &output.channel)
+        || !tree.Branch("seg_si", &output.segment)
+        || !tree.Branch("ch_si", &output.strip)
+        || !tree.Branch("ts_ns_si", &output.ts_ns)
+        || !tree.Branch("ts_corr_ns_si", &output.ts_corr_ns)
+        || !tree.Branch("timing_ns_si", &output.timing_ns)
+        || !tree.Branch("adc_hard", &output.adc_hard)
+        || !tree.Branch("adc_fir", &output.adc_fir)
+        || !tree.Branch("energy_hard", &output.energy)
+        || !tree.Branch("amax_hard", &output.amax_hard)
+        || !tree.Branch("amax", &output.amax)
+        || !tree.Branch("waveform", &output.waveform)) {
+        throw std::runtime_error("Cannot create silicon output branches");
+    }
+}
+
+void SiliconAnalysis::clear_event()
+{
+    state->output.clear();
+}
+
+void SiliconAnalysis::analyze(const DetectorAddress& address, const TimedHit& hit, UShort_t adc,
+                              const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform)
+{
+    const auto result = state->analyze_hit(address, {hit.module, hit.channel}, adc, amax_hard[0], waveform);
+    state->output.append(hit, result, adc, amax_hard, waveform);
+    ++state->output.silicon_count;
+}
+
+void SiliconAnalysis::store_unhandled_hit(const TimedHit& hit, UShort_t adc,
+                                          const ULong64_t (&amax_hard)[4],
+                                          const std::vector<Short_t>& waveform)
+{
+    // Keep the raw output of mapped signals that do not have a dedicated analysis yet.
+    state->output.append(hit, SiliconHit{}, adc, amax_hard, waveform);
+}
+
+int SiliconAnalysis::size() const
+{
+    return state->output.silicon_count;
+}
+
+int SiliconAnalysis::stored_hit_count() const
+{
+    return static_cast<int>(state->output.module.size());
+}
+
+SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
+                                               ModuleChannel digitizer_channel, double adc,
+                                               ULong64_t amax_hard, const std::vector<Short_t>& waveform)
+{
+    const auto coefficients = calibrations.find(digitizer_channel);
+    const auto* calibration = coefficients == calibrations.end()
         ? nullptr : &coefficients->second;
-    auto& waveform_analyzer = state->waveform_analyzer;
-    auto& hits = state->hits;
     const double energy = calibration ? calibration->offset + calibration->slope * adc
         : std::numeric_limits<double>::quiet_NaN();
-    SiliconEvent event{address.detector_seg, address.detector_ch, energy};
-    if (event.seg < 1 || event.seg > silicon_segment_count
-        || event.channel < 0 || event.channel >= channels_per_segment) {
-        return event;
+    SiliconHit hit{address.detector_seg, address.detector_ch, energy};
+    if (hit.seg < 1 || hit.seg > silicon_segment_count
+        || hit.channel < 0 || hit.channel >= channels_per_segment) {
+        return hit;
     }
 
     const auto& waveform_config = waveform_analyzer.GetConfig();
     if (waveform.size() > static_cast<std::size_t>(waveform_config.baselineEnd)) {
         const auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
         const auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
-        event.timing_cfd = waveform_analyzer.extractCfdTiming(smoothed);
-        event.adc_fir = waveform_analyzer.extractADCbyFIR(baseline_subtracted, LPF_f15_N401_par);
-        event.amax = waveform_analyzer.extractAmax(baseline_subtracted);
+        hit.timing_cfd = waveform_analyzer.extractCfdTiming(smoothed);
+        hit.adc_fir = waveform_analyzer.extractADCbyFIR(baseline_subtracted, LPF_f15_N401_par);
+        hit.amax = waveform_analyzer.extractAmax(baseline_subtracted);
     }
 
-    auto& segment_histograms = state->energy_histograms[event.seg - 1];
-    segment_histograms.adc_hard->Fill(event.channel, adc);
-    if (std::isfinite(event.timing_cfd) && event.timing_cfd >= 0.0) {
-        segment_histograms.timing_cfd->Fill(event.channel, event.timing_cfd);
+    auto& segment_histograms = energy_histograms[hit.seg - 1];
+    segment_histograms.adc_hard->Fill(hit.channel, adc);
+    if (std::isfinite(hit.timing_cfd) && hit.timing_cfd >= 0.0) {
+        segment_histograms.timing_cfd->Fill(hit.channel, hit.timing_cfd);
     }
-    if (std::isfinite(event.adc_fir)) {
-        segment_histograms.adc_fir->Fill(event.channel, event.adc_fir);
+    if (std::isfinite(hit.adc_fir)) {
+        segment_histograms.adc_fir->Fill(hit.channel, hit.adc_fir);
     }
 
     if (std::isfinite(energy)) {
-        segment_histograms.energy->Fill(event.channel, energy);
+        segment_histograms.energy->Fill(hit.channel, energy);
         auto& segment = segment_histograms.correlations;
-        auto& channel = segment_histograms.channel_correlations[event.channel];
+        auto& channel = segment_histograms.channel_correlations[hit.channel];
         segment.amax_hard->Fill(energy, amax_hard);
         channel.amax_hard->Fill(energy, amax_hard);
-        if (std::isfinite(event.amax)) {
-            segment.amax->Fill(energy, event.amax);
-            channel.amax->Fill(energy, event.amax);
+        if (std::isfinite(hit.amax)) {
+            segment.amax->Fill(energy, hit.amax);
+            channel.amax->Fill(energy, hit.amax);
         }
     }
 
-    const int detector_channel = (event.seg - 1) * channels_per_segment + event.channel;
+    const int detector_channel = (hit.seg - 1) * channels_per_segment + hit.channel;
     hits.hitmap.Fill(detector_channel);
-    hits.hitmap_seg.Fill(event.seg);
+    hits.hitmap_seg.Fill(hit.seg);
     constexpr int junction_segments = silicon_segment_count - 1;
     constexpr int ohmic_channels_per_quadrant = channels_per_segment / junction_segments;
-    const bool is_ohmic = event.seg == silicon_segment_count;
-    const int quadrant = is_ohmic ? event.channel / ohmic_channels_per_quadrant : event.seg - 1;
-    state->quadrant_comparison->Fill(quadrant, is_ohmic ? 1 : 0);
-    ana::fill_silicon_hit(*hits.ohmic, *hits.junction, event.seg, event.channel);
-    return event;
+    const bool is_ohmic = hit.seg == silicon_segment_count;
+    const int quadrant = is_ohmic ? hit.channel / ohmic_channels_per_quadrant : hit.seg - 1;
+    hit_comparison->Fill(quadrant, is_ohmic ? 1 : 0);
+    ana::fill_silicon_hit(*hits.ohmic, *hits.junction, hit.seg, hit.channel);
+    return hit;
+}
+
+void SiliconAnalysis::fill_time_resolution(const ReferenceAnalysis& reference)
+{
+    const auto& output = state->output;
+    for (std::size_t index = 0; index < output.module.size(); ++index) {
+        const int segment = output.segment[index];
+        const double timing = output.timing_ns[index];
+        if (segment < 1 || !std::isfinite(timing) || timing < 0.0) {
+            continue;
+        }
+
+        const double ref_time_ns = reference.corrected_time_ns(output.module[index]);
+        const double hit_time_ns = output.ts_corr_ns[index] + timing;
+        const double delta_ns = hit_time_ns - ref_time_ns;
+        if (std::isfinite(delta_ns)) {
+            auto& histograms = state->energy_histograms.at(segment - 1);
+            histograms.time_resolution->Fill(output.strip[index], delta_ns);
+        }
+    }
 }
 
 void SiliconAnalysis::write(TDirectory& output) const
