@@ -17,6 +17,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace ana {
 namespace {
@@ -57,6 +58,7 @@ struct ReferenceAnalysis::State {
     std::map<int, ReferenceTimingPair> timing_pairs;
     std::unique_ptr<TH1I> event_status;
     std::vector<std::vector<Short_t>> waveforms;
+    std::vector<std::vector<double>> waveform_bsub, waveform_ma, waveform_cfd;
     std::vector<double> timing_ns;
     std::vector<double> timestamp;
     std::vector<double> timestamp_corrected;
@@ -66,15 +68,21 @@ struct ReferenceAnalysis::State {
     std::vector<Long64_t> events_with_multiple;
     bool ref_all1 = false;
 
-    double extract_timing_samples(const std::vector<Short_t>& waveform)
+    double extract_timing_samples(const std::vector<Short_t>& waveform, int board, bool save)
     {
         const auto& config = waveform_analyzer.GetConfig();
         if (waveform.size() <= static_cast<std::size_t>(config.baselineEnd)) {
             return missing_timing;
         }
-        const auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
-        const auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
-        return waveform_analyzer.extractCfdTiming(smoothed);
+        auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
+        auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
+        const double timing = waveform_analyzer.extractCfdTiming(
+            smoothed, save ? &waveform_cfd[board] : nullptr);
+        if (save) {
+            waveform_bsub[board] = std::move(baseline_subtracted);
+            waveform_ma[board] = std::move(smoothed);
+        }
+        return timing;
     }
 
     template <typename Visitor>
@@ -159,7 +167,7 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
 
 ReferenceAnalysis::~ReferenceAnalysis() = default;
 
-void ReferenceAnalysis::add_branches(TTree& tree)
+void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
 {
     const auto extent = "[" + std::to_string(state->board_slots) + "]";
     if (!tree.Branch("ref_all1", &state->ref_all1, "ref_all1/O")
@@ -171,12 +179,27 @@ void ReferenceAnalysis::add_branches(TTree& tree)
         || !tree.Branch("waveform_ref", &state->waveforms)) {
         throw std::runtime_error("Cannot create reference output branches");
     }
+    if (save_processed_waveforms) {
+        state->waveform_bsub.resize(state->board_slots);
+        state->waveform_ma.resize(state->board_slots);
+        state->waveform_cfd.resize(state->board_slots);
+        if (!tree.Branch("waveform_bsub_ref", &state->waveform_bsub)
+            || !tree.Branch("waveform_ma_ref", &state->waveform_ma)
+            || !tree.Branch("waveform_cfd_ref", &state->waveform_cfd)) {
+            throw std::runtime_error("Cannot create processed reference waveform branches");
+        }
+    }
 }
 
 void ReferenceAnalysis::clear_event()
 {
     for (auto& waveform : state->waveforms) {
         waveform.clear();
+    }
+    for (auto* waveforms : {&state->waveform_bsub, &state->waveform_ma, &state->waveform_cfd}) {
+        for (auto& waveform : *waveforms) {
+            waveform.clear();
+        }
     }
     const double missing = std::numeric_limits<double>::quiet_NaN();
     std::fill(state->timing_ns.begin(), state->timing_ns.end(), missing);
@@ -212,7 +235,8 @@ void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, dou
         return;
     }
 
-    const double timing = state->extract_timing_samples(waveform);
+    const bool save_waveforms = first_on_board && !state->waveform_cfd.empty();
+    const double timing = state->extract_timing_samples(waveform, board, save_waveforms);
     const double timing_ns = timing >= 0.0 ? timing * waveform_sample_period_ns : timing;
     if (first_on_pair_channel) {
         pair->second.timing_ns[channel - first_cfd_channel] = timing_ns;

@@ -19,6 +19,7 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace ana {
 namespace {
@@ -172,6 +173,7 @@ struct SiliconHit {
     double timing_cfd = std::numeric_limits<double>::quiet_NaN();
     double adc_fir = std::numeric_limits<double>::quiet_NaN();
     double amax = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> baseline_subtracted, smoothed, cfd_signal;
 };
 
 struct SiliconOutput {
@@ -182,6 +184,8 @@ struct SiliconOutput {
     std::vector<double> adc_fir, energy, amax;
     std::vector<std::vector<ULong64_t>> amax_hard;
     std::vector<std::vector<Short_t>> waveform;
+    bool save_processed_waveforms = false;
+    std::vector<std::vector<double>> waveform_bsub, waveform_ma, waveform_cfd;
 
     void clear()
     {
@@ -199,9 +203,12 @@ struct SiliconOutput {
         amax_hard.clear();
         amax.clear();
         waveform.clear();
+        waveform_bsub.clear();
+        waveform_ma.clear();
+        waveform_cfd.clear();
     }
 
-    void append(const TimedHit& raw, const SiliconHit& hit, UShort_t adc,
+    void append(const TimedHit& raw, SiliconHit&& hit, UShort_t adc,
                 const ULong64_t (&hardware_amax)[4], const std::vector<Short_t>& samples)
     {
         module.push_back(raw.module);
@@ -218,6 +225,11 @@ struct SiliconOutput {
         amax_hard.emplace_back(hardware_amax, hardware_amax + 4);
         amax.push_back(hit.amax);
         waveform.push_back(samples);
+        if (save_processed_waveforms) {
+            waveform_bsub.push_back(std::move(hit.baseline_subtracted));
+            waveform_ma.push_back(std::move(hit.smoothed));
+            waveform_cfd.push_back(std::move(hit.cfd_signal));
+        }
     }
 };
 
@@ -309,9 +321,10 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
 
 SiliconAnalysis::~SiliconAnalysis() = default;
 
-void SiliconAnalysis::add_branches(TTree& tree)
+void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
 {
     auto& output = state->output;
+    output.save_processed_waveforms = save_processed_waveforms;
     if (!tree.Branch("event_size_si", &output.silicon_count, "event_size_si/I")
         || !tree.Branch("module_si", &output.module)
         || !tree.Branch("channel_si", &output.channel)
@@ -328,6 +341,12 @@ void SiliconAnalysis::add_branches(TTree& tree)
         || !tree.Branch("waveform", &output.waveform)) {
         throw std::runtime_error("Cannot create silicon output branches");
     }
+    if (save_processed_waveforms
+        && (!tree.Branch("waveform_bsub_si", &output.waveform_bsub)
+            || !tree.Branch("waveform_ma_si", &output.waveform_ma)
+            || !tree.Branch("waveform_cfd_si", &output.waveform_cfd))) {
+        throw std::runtime_error("Cannot create processed silicon waveform branches");
+    }
 }
 
 void SiliconAnalysis::clear_event()
@@ -338,8 +357,8 @@ void SiliconAnalysis::clear_event()
 void SiliconAnalysis::analyze(const DetectorAddress& address, const TimedHit& hit, UShort_t adc,
                               const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform)
 {
-    const auto result = state->analyze_hit(address, {hit.module, hit.channel}, adc, amax_hard[0], waveform);
-    state->output.append(hit, result, adc, amax_hard, waveform);
+    auto result = state->analyze_hit(address, {hit.module, hit.channel}, adc, amax_hard[0], waveform);
+    state->output.append(hit, std::move(result), adc, amax_hard, waveform);
     ++state->output.silicon_count;
 }
 
@@ -378,11 +397,16 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
 
     const auto& waveform_config = waveform_analyzer.GetConfig();
     if (waveform.size() > static_cast<std::size_t>(waveform_config.baselineEnd)) {
-        const auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
-        const auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
-        hit.timing_cfd = waveform_analyzer.extractCfdTiming(smoothed);
+        auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
+        auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
+        hit.timing_cfd = waveform_analyzer.extractCfdTiming(
+            smoothed, output.save_processed_waveforms ? &hit.cfd_signal : nullptr);
         hit.adc_fir = waveform_analyzer.extractADCbyFIR(baseline_subtracted, LPF_f15_N401_par);
         hit.amax = waveform_analyzer.extractAmax(baseline_subtracted);
+        if (output.save_processed_waveforms) {
+            hit.baseline_subtracted = std::move(baseline_subtracted);
+            hit.smoothed = std::move(smoothed);
+        }
     }
 
     auto& segment_histograms = energy_histograms[hit.seg - 1];

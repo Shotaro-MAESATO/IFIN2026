@@ -19,7 +19,7 @@ public:
     ReferenceAnalysis(const std::set<int>& modules, const DetectorLut& lut);
     ~ReferenceAnalysis();
 
-    void add_branches(TTree& tree);
+    void add_branches(TTree& tree, bool save_processed_waveforms = false);
     void clear_event();
     void analyze(int board, int channel, double timestamp_ns, double corrected_ns,
                  const std::vector<Short_t>& waveform);

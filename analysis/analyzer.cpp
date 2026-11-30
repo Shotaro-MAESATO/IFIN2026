@@ -288,7 +288,7 @@ TLeaf* find_scalar_leaf(TTree& tree, const char* name)
 
 int ana::analyze_run(const char* input_path, const char* output_path, const char* lut_path,
                      bool build_events, Long64_t alignment_entries,
-                     int online_port, const std::string& online_address)
+                     int online_port, const std::string& online_address, int verbose_level)
 {
     if (build_events) {
         event_trigger.validate();
@@ -438,10 +438,11 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         throw std::runtime_error("Cannot create trigger index branch");
     }
 
-    silicon_analysis.add_branches(output_tree);
+    const bool save_processed_waveforms = verbose_level == 1;
+    silicon_analysis.add_branches(output_tree, save_processed_waveforms);
     labr_analysis.add_branches(output_tree);
     bgo_analysis.add_branches(output_tree);
-    reference_analysis.add_branches(output_tree);
+    reference_analysis.add_branches(output_tree, save_processed_waveforms);
 
     const char* analysis_phase = build_events ? "Building and analyzing events"
                                               : "Analyzing individual signals";

@@ -65,17 +65,24 @@ int main(int argc, char* argv[])
 {
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
-                  << " [-b] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
+                  << " [-b] [--verbose 0|1] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
         return 1;
     };
     bool build_events = false;
     int online_port = 0;
+    int verbose_level = 0;
     std::string online_address;
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
         if (argument == "-b" && !build_events) {
             build_events = true;
+        } else if (argument == "--verbose" && i + 1 < argc) {
+            const std::string level = argv[++i];
+            if (level != "0" && level != "1") {
+                return usage();
+            }
+            verbose_level = level == "1" ? 1 : 0;
         } else if (argument == "--online" && online_port == 0 && i + 1 < argc) {
             const std::string port = argv[++i];
             const auto parsed = std::from_chars(port.data(), port.data() + port.size(), online_port);
@@ -130,7 +137,7 @@ int main(int argc, char* argv[])
         std::cerr << "Mode: " << (build_events ? "event build" : "singles") << '\n';
         // Read mapped signals, optionally align and group them, then analyze and write the ROOT output.
         return ana::analyze_run(input_path, output_path.c_str(), lut_path, build_events,
-                                alignment_entries, online_port, online_address);
+                                alignment_entries, online_port, online_address, verbose_level);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

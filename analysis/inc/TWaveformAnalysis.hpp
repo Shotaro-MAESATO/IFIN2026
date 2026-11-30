@@ -25,12 +25,13 @@ struct ProcessingConfig {
     int caenTrapezoidL = 250;              // Trapezoidal Rise Time + Flat Top (L > K)
     int caenDecaySample = 10000;           // For M factor in trapezoidal filter
     double caenAdcGain = 0.5e-7;           // ADC Gain
-    // double cfdFraction = 0.5;              // Fraction for CFD timing
-    // int cfdDelay = 48;                     // Delay for CFD timing (in samples)
-    // double cfdArmThreshold = 100.0;       // Threshold for CFD timing (arm level)
-    double cfdFraction = 0.2;              // Fraction for CFD timing
-    int cfdDelay = 20;                     // Delay for CFD timing (in samples)
-    double cfdArmThreshold = 100.0;       // Threshold for CFD timing (arm level)
+    // Previous silicon CFD settings:
+    // double cfdFraction = 0.20;
+    // int cfdDelay = 20;
+    // double cfdArmThreshold = 100.0;
+    double cfdFraction = 0.50;
+    int cfdDelay = 48;                     // Delay in samples.
+    double cfdArmThreshold = 100.0;        // Arm threshold in ADC counts.
 };
 
 // For tuning and debugging
@@ -85,7 +86,8 @@ public:
     // extract Value
     // -----------------------------------------------------
     std::vector<double> makeCfdSignal(const std::vector<double>& waveform) const;
-    double extractCfdTiming(const std::vector<double> &waveformSubBaseline);
+    double extractCfdTiming(const std::vector<double>& waveformSubBaseline,
+                            std::vector<double>* output_signal = nullptr);
     double extractCAENTrapezoidalADC(const std::vector<double> &waveformSubBaselineTrap, double cfdTiming);
     double extractADCbyFIR(const std::vector<double> &waveformSubBaseline, const std::vector<double> &par);
     double extractAmax(const std::vector<double> &waveformSubBaseline);
@@ -346,14 +348,21 @@ inline std::vector<double> WaveformAnalyzer::makeCfdSignal(const std::vector<dou
     return signal;
 }
 
-inline double WaveformAnalyzer::extractCfdTiming(const std::vector<double> &waveformSubBaseline) {
+inline double WaveformAnalyzer::extractCfdTiming(const std::vector<double>& waveformSubBaseline,
+                                                std::vector<double>* output_signal)
+{
     double cfdTiming = -1.0;
     if (config.cfdDelay < 0 || waveformSubBaseline.size() <= static_cast<size_t>(config.cfdDelay)) {
+        if (output_signal) {
+            output_signal->clear();
+        }
         return cfdTiming;
     }
 
     const size_t waveformLength = waveformSubBaseline.size();
-    const auto cfd_signal = makeCfdSignal(waveformSubBaseline);
+    std::vector<double> local_signal;
+    auto& cfd_signal = output_signal ? *output_signal : local_signal;
+    cfd_signal = makeCfdSignal(waveformSubBaseline);
     const double arm_threshold = config.cfdArmThreshold;
     const auto delay = static_cast<size_t>(config.cfdDelay);
 

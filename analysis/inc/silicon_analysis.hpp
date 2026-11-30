@@ -22,7 +22,7 @@ public:
     explicit SiliconAnalysis(const std::string& calibration_path);
     ~SiliconAnalysis();
 
-    void add_branches(TTree& tree);
+    void add_branches(TTree& tree, bool save_processed_waveforms = false);
     void clear_event();
     void analyze(const DetectorAddress& address, const TimedHit& hit, UShort_t adc,
                  const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform);

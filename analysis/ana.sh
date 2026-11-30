@@ -3,19 +3,42 @@
 #   make analyzer
 #   ./ana.sh 0020     # Analyze individual signals from data/run0020.root.
 #   ./ana.sh 0020 -b  # Build coincidence events from data/run0020.root.
+#   ./ana.sh 0020 -b --verbose 1  # Save processed waveforms.
 # Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
 
 set -euo pipefail
 
-run_number="${1-0020}"
-mode="${2-}"
+usage() {
+    printf 'Usage: %s [run_num] [-b] [--verbose 0|1]\n' "$0" >&2
+    exit 1
+}
+
+run_number=0020
+if [[ $# -gt 0 && "$1" != -* ]]; then
+    run_number="$1"
+    shift
+fi
 if [[ "$run_number" =~ ^run([0-9]{4})\.root$ ]]; then
     run_number="${BASH_REMATCH[1]}"
 fi
-if [[ $# -gt 2 || ! "$run_number" =~ ^[0-9]{1,4}$ || ( -n "$mode" && "$mode" != -b ) ]]; then
-    printf 'Usage: %s [run_num [-b]]\n' "$0" >&2
-    exit 1
-fi
+[[ "$run_number" =~ ^[0-9]{1,4}$ ]] || usage
+
+build_events=false
+verbose_level=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -b)
+            build_events=true
+            shift
+            ;;
+        --verbose)
+            [[ $# -ge 2 && "${2-}" =~ ^[01]$ ]] || usage
+            verbose_level="$2"
+            shift 2
+            ;;
+        *) usage ;;
+    esac
+done
 printf -v run_id '%04d' "$((10#$run_number))"
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -30,7 +53,7 @@ if [[ ! -f "$input" ]]; then
 fi
 
 output="rootfile/$filename"
-if [[ "$mode" == -b ]]; then
+if [[ "$build_events" == true ]]; then
     output="rootfile/event${run_id}.root"
 fi
 if [[ ! -x ./analyzer ]]; then
@@ -42,10 +65,10 @@ stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
 staged_output="$stage_dir/${output##*/}"
 trap 'rm -f -- "$staged_output"; rmdir -- "$stage_dir"' EXIT
 
-if [[ "$mode" == -b ]]; then
-    ./analyzer -b "$input" "$staged_output"
+if [[ "$build_events" == true ]]; then
+    ./analyzer -b --verbose "$verbose_level" "$input" "$staged_output"
 else
-    ./analyzer "$input" "$staged_output"
+    ./analyzer --verbose "$verbose_level" "$input" "$staged_output"
 fi
 mv -f -- "$staged_output" "$output"
 printf 'Saved: %s\n' "$output"
