@@ -9,6 +9,8 @@
 #include <TTree.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <limits>
@@ -17,6 +19,20 @@
 #include <string>
 
 namespace ana {
+namespace {
+
+constexpr int first_cfd_channel = 30;
+constexpr int second_cfd_channel = 31;
+constexpr int cfd_difference_bins = 2000;
+constexpr double cfd_difference_limit_ns = 1000.0;
+constexpr double missing_timing = std::numeric_limits<double>::quiet_NaN();
+
+struct ReferenceTimingPair {
+    std::array<double, 2> timing_ns{missing_timing, missing_timing};
+    std::unique_ptr<TH1I> difference;
+};
+
+} // namespace
 
 struct ReferenceAnalysis::State {
     explicit State(const std::set<int>& modules)
@@ -38,6 +54,7 @@ struct ReferenceAnalysis::State {
     std::map<ModuleChannel, unsigned int> reference_counts;
     art::WaveformAnalyzer waveform_analyzer;
     std::map<int, std::unique_ptr<TH1I>> timing_histograms;
+    std::map<int, ReferenceTimingPair> timing_pairs;
     std::unique_ptr<TH1I> event_status;
     std::vector<std::vector<Short_t>> waveforms;
     std::vector<double> timing_ns;
@@ -48,6 +65,28 @@ struct ReferenceAnalysis::State {
     std::vector<Long64_t> signals;
     std::vector<Long64_t> events_with_multiple;
     bool ref_all1 = false;
+
+    double extract_timing_samples(const std::vector<Short_t>& waveform)
+    {
+        const auto& config = waveform_analyzer.GetConfig();
+        if (waveform.size() <= static_cast<std::size_t>(config.baselineEnd)) {
+            return missing_timing;
+        }
+        const auto baseline_subtracted = waveform_analyzer.subtract_baseline(waveform);
+        const auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
+        return waveform_analyzer.extractCfdTiming(smoothed);
+    }
+
+    template <typename Visitor>
+    void visit_timing_histograms(Visitor visit) const
+    {
+        for (const auto& [board, histogram] : timing_histograms) {
+            visit(*histogram);
+        }
+        for (const auto& [board, pair] : timing_pairs) {
+            visit(*pair.difference);
+        }
+    }
 
     void update_event_status_title()
     {
@@ -93,6 +132,18 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
             name.c_str(), title.c_str(), reference_cfd_histogram_bins,
             reference_cfd_histogram_min, reference_cfd_histogram_max);
         histogram->SetDirectory(nullptr);
+
+        if (state->reference_counts.count({board, first_cfd_channel})
+            && state->reference_counts.count({board, second_cfd_channel})) {
+            const auto pair_name = name + "_ch30_minus_ch31";
+            const auto pair_title = "Board " + std::to_string(board)
+                + " CFD difference;CFD Ch30 - Ch31 [ns];Events";
+            auto& pair = state->timing_pairs[board];
+            pair.difference = std::make_unique<TH1I>(
+                pair_name.c_str(), pair_title.c_str(), cfd_difference_bins,
+                -cfd_difference_limit_ns, cfd_difference_limit_ns);
+            pair.difference->SetDirectory(nullptr);
+        }
     }
     state->event_status = std::make_unique<TH1I>(
         "ref_event_status", "Reference signals per built event;;Events", 3, -0.5, 2.5);
@@ -137,6 +188,9 @@ void ReferenceAnalysis::clear_event()
         count = 0;
     }
     std::fill_n(state->duplicate.get(), state->board_slots, false);
+    for (auto& [board, pair] : state->timing_pairs) {
+        pair.timing_ns.fill(missing_timing);
+    }
 }
 
 void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, double corrected_ns,
@@ -150,25 +204,29 @@ void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, dou
         ++state->events_with_multiple[board];
     }
 
-    // Retain the first reference payload for each board in the output branches.
-    if (state->seen[board]) {
+    const bool first_on_board = !state->seen[board];
+    const auto pair = state->timing_pairs.find(board);
+    const bool first_on_pair_channel = pair != state->timing_pairs.end() && count == 1
+        && (channel == first_cfd_channel || channel == second_cfd_channel);
+    if (!first_on_board && !first_on_pair_channel) {
         return;
     }
 
-    state->seen[board] = true;
-    state->waveforms[board] = waveform;
-    state->timestamp[board] = timestamp_ns;
-    state->timestamp_corrected[board] = corrected_ns;
+    const double timing = state->extract_timing_samples(waveform);
+    const double timing_ns = timing >= 0.0 ? timing * waveform_sample_period_ns : timing;
+    if (first_on_pair_channel) {
+        pair->second.timing_ns[channel - first_cfd_channel] = timing_ns;
+    }
 
-    auto& analyzer = state->waveform_analyzer;
-    const auto& config = analyzer.GetConfig();
-    if (waveform.size() > static_cast<std::size_t>(config.baselineEnd)) {
-        const auto baseline_subtracted = analyzer.subtract_baseline(waveform);
-        const auto smoothed = analyzer.applyMovingFilter(baseline_subtracted);
-        const double timing = analyzer.extractCfdTiming(smoothed);
-        state->timing_ns[board] = timing >= 0.0 ? timing * waveform_sample_period_ns : timing;
+    // Retain the first reference payload for each board in the output branches.
+    if (first_on_board) {
+        state->seen[board] = true;
+        state->waveforms[board] = waveform;
+        state->timestamp[board] = timestamp_ns;
+        state->timestamp_corrected[board] = corrected_ns;
+        state->timing_ns[board] = timing_ns;
         if (timing >= 0.0) {
-            state->timing_histograms[board]->Fill(timing);
+            state->timing_histograms.at(board)->Fill(timing);
         }
     }
 }
@@ -183,6 +241,16 @@ bool ReferenceAnalysis::finalize_event(bool build_events)
     }
     state->ref_all1 = !missing && !duplicate;
     if (build_events) {
+        for (const auto& [board, pair] : state->timing_pairs) {
+            const auto [first_ns, second_ns] = pair.timing_ns;
+            if (state->reference_counts.at({board, first_cfd_channel}) == 1
+                && state->reference_counts.at({board, second_cfd_channel}) == 1
+                && std::isfinite(first_ns) && first_ns >= 0.0
+                && std::isfinite(second_ns) && second_ns >= 0.0) {
+                pair.difference->Fill(first_ns - second_ns);
+            }
+        }
+
         // Count duplicates as Multi even if another board is missing.
         int status = 0;
         if (duplicate) {
@@ -220,12 +288,12 @@ void ReferenceAnalysis::register_histograms(THttpServer& server) const
     if (!server.Register("reference", state->event_status.get())) {
         throw std::runtime_error("Cannot register reference event status histogram");
     }
-    for (const auto& [board, histogram] : state->timing_histograms) {
-        if (!server.Register("reference/timing_cfd", histogram.get())) {
+    state->visit_timing_histograms([&](TH1I& histogram) {
+        if (!server.Register("reference/timing_cfd", &histogram)) {
             throw std::runtime_error(std::string("Cannot register reference CFD histogram: ")
-                                     + histogram->GetName());
+                                     + histogram.GetName());
         }
-    }
+    });
 }
 
 void ReferenceAnalysis::write_histograms(TDirectory& output) const
@@ -237,21 +305,19 @@ void ReferenceAnalysis::write_histograms(TDirectory& output) const
     if (directory->GetMotherDir()->WriteTObject(state->event_status.get()) <= 0) {
         throw std::runtime_error("Cannot write reference event status histogram");
     }
-    for (const auto& [board, histogram] : state->timing_histograms) {
-        if (directory->WriteTObject(histogram.get()) <= 0) {
+    state->visit_timing_histograms([&](TH1I& histogram) {
+        if (directory->WriteTObject(&histogram) <= 0) {
             throw std::runtime_error(std::string("Cannot write reference CFD histogram: ")
-                                     + histogram->GetName());
+                                     + histogram.GetName());
         }
-    }
+    });
 }
 
 void ReferenceAnalysis::reset_histograms()
 {
     state->event_status->Reset();
     state->update_event_status_title();
-    for (const auto& [board, histogram] : state->timing_histograms) {
-        histogram->Reset();
-    }
+    state->visit_timing_histograms([](TH1I& histogram) { histogram.Reset(); });
 }
 
 }
