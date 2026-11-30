@@ -1,5 +1,5 @@
 #include "../inc/TWaveformAnalysis.hpp"
-#include "../inc/detector_id_lookup.hpp"
+#include "../inc/detector_lookup.hpp"
 
 #include <TBranch.h>
 #include <TFile.h>
@@ -106,7 +106,7 @@ void scan_cfd(int max_waveforms_per_channel = 96, const char* input_path = "",
 
     Waveforms traces;
     for (const auto& [address, detector] : lut) {
-        if (detector.detector_id == 0 && (target_module < 0 || address.first == target_module)
+        if (detector.detector_type == 0 && (target_module < 0 || address.first == target_module)
             && (target_channel < 0 || address.second == target_channel)) {
             traces.try_emplace(address);
         }

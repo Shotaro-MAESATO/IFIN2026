@@ -1,4 +1,4 @@
-#include "../../inc/detector_id_lookup.hpp"
+#include "../../inc/detector_lookup.hpp"
 #include "../../inc/detector_type.hpp"
 
 #include <TFile.h>
@@ -231,7 +231,7 @@ void fit3alpha(const char* inputFile = "",
         parameters << module << '\t' << channel << '\t' << status
                    << '\t' << offset << '\t' << slope << '\n';
         const auto address = ana::find_detector_address(lut, module, channel);
-        if (address && address->detector_id == static_cast<int>(ana::DetectorType::Silicon)) {
+        if (address && address->detector_type == static_cast<int>(ana::DetectorType::Silicon)) {
             if (!siliconCalibrations.emplace(std::make_pair(address->detector_seg, address->detector_ch),
                                              ChannelCalibration{status, offset, slope}).second) {
                 throw std::runtime_error("Duplicate silicon address in LUT");

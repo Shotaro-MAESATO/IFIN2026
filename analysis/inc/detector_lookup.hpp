@@ -1,5 +1,5 @@
-#ifndef ANALYZER_DETECTOR_ID_LOOKUP_HPP
-#define ANALYZER_DETECTOR_ID_LOOKUP_HPP
+#ifndef ANALYZER_DETECTOR_LOOKUP_HPP
+#define ANALYZER_DETECTOR_LOOKUP_HPP
 
 #include <filesystem>
 #include <fstream>
@@ -13,24 +13,23 @@
 
 namespace ana {
 
-using DetectorId = int;
 struct DetectorAddress {
-    DetectorId detector_id;
+    int detector_type;
     int detector_seg;
     int detector_ch;
 };
 
 using ModuleChannel = std::pair<int, int>;
-using DetectorIdLut = std::map<ModuleChannel, DetectorAddress>;
+using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
 
-[[nodiscard]] inline DetectorIdLut load_module_lut(const std::string& path)
+[[nodiscard]] inline DetectorLut load_module_lut(const std::string& path)
 {
     std::ifstream input(path);
     if (!input) {
         throw std::runtime_error("Cannot open LUT: " + path);
     }
 
-    DetectorIdLut lut;
+    DetectorLut lut;
     std::string line;
     std::size_t line_no = 0;
     while (std::getline(input, line)) {
@@ -50,11 +49,11 @@ using DetectorIdLut = std::map<ModuleChannel, DetectorAddress>;
         DetectorAddress address{};
         std::string extra;
         const auto location = path + ":" + std::to_string(line_no);
-        if (!(row >> module_no >> channel_no >> address.detector_id
+        if (!(row >> module_no >> channel_no >> address.detector_type
                   >> address.detector_seg >> address.detector_ch)
             || (row >> extra)) {
             throw std::runtime_error(
-                location + ": expected Mod Ch detector_id detector_seg detector_ch");
+                location + ": expected Mod Ch detector_type detector_seg detector_ch");
         }
         if (!lut.emplace(ModuleChannel{module_no, channel_no}, address).second) {
             throw std::runtime_error(location + ": duplicate module/channel");
@@ -66,7 +65,7 @@ using DetectorIdLut = std::map<ModuleChannel, DetectorAddress>;
     return lut;
 }
 
-[[nodiscard]] inline DetectorIdLut load_all_module_luts(
+[[nodiscard]] inline DetectorLut load_all_module_luts(
     const std::filesystem::path& manifest_path)
 {
     std::ifstream input(manifest_path);
@@ -74,7 +73,7 @@ using DetectorIdLut = std::map<ModuleChannel, DetectorAddress>;
         throw std::runtime_error("Cannot open LUT manifest: " + manifest_path.string());
     }
 
-    DetectorIdLut lut;
+    DetectorLut lut;
     std::set<int> modules;
     std::string line;
     std::size_t line_no = 0;
@@ -121,7 +120,7 @@ using DetectorIdLut = std::map<ModuleChannel, DetectorAddress>;
 }
 
 [[nodiscard]] inline std::optional<DetectorAddress> find_detector_address(
-    const DetectorIdLut& lut, int module_no, int channel_no)
+    const DetectorLut& lut, int module_no, int channel_no)
 {
     const auto entry = lut.find({module_no, channel_no});
     if (entry == lut.end()) {

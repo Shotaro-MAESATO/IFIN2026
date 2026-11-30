@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr int detector_count = 24;
+constexpr int detector_count = 25;
 constexpr int adc_bins = 1024;
 constexpr double adc_min = 0.0;
 constexpr double adc_max = 65536.0;
@@ -94,7 +94,8 @@ void LaBrAnalysis::clear_event()
 void LaBrAnalysis::analyze(int detector, int module, int channel, double ts, double ts_corr, UShort_t adc)
 {
     if (detector < 0 || detector >= detector_count) {
-        throw std::runtime_error("LaBr detector_seg must be in the range 0 through 23");
+        throw std::runtime_error("LaBr detector_seg must be in the range 0 through "
+                                 + std::to_string(detector_count - 1));
     }
     state->detector.push_back(detector);
     state->module.push_back(module);

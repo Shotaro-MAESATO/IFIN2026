@@ -1,7 +1,7 @@
 #include "inc/analyzer.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/labr_analysis.hpp"
-#include "inc/detector_id_lookup.hpp"
+#include "inc/detector_lookup.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/event_builder.hpp"
 #include "event_trigger.hpp"
@@ -351,10 +351,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         const int module_number = static_cast<int>(module->GetValue());
         const int channel_number = static_cast<int>(module_channel->GetValue());
         const auto address = ana::find_detector_address(lut, module_number, channel_number);
-        if (!address || address->detector_id < 0) {
+        if (!address || address->detector_type < 0) {
             continue;
         }
-        const bool is_reference = address->detector_id == static_cast<int>(DetectorType::ReferenceSignal);
+        const bool is_reference = address->detector_type == static_cast<int>(DetectorType::ReferenceSignal);
         if (is_reference) {
             if (address->detector_seg != module_number || address->detector_ch != channel_number
                 || module_number < 0 || module_number >= ReferenceAnalysis::board_count) {
@@ -446,7 +446,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         for (std::size_t index = first; index < end; ++index) {
             const auto& raw = timed_hits[index];
             const auto& address = lut.at({raw.module, raw.channel});
-            const auto detector_type = static_cast<ana::DetectorType>(address.detector_id);
+            const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
             const bool is_labr = detector_type == ana::DetectorType::LaBr;
             if (adc->GetBranch()->GetEntry(raw.entry) <= 0
                 || (!is_labr && (user_info_branch->GetEntry(raw.entry) <= 0

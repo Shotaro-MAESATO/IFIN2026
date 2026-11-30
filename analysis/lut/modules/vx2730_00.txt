@@ -1,4 +1,4 @@
-# Mod Ch detector_id detector_seg detector_ch
+# Mod Ch detector_type detector_seg detector_ch
 # -1 -1 -1 indicates an unconfigured channel.
 # Channels 0-15: Silicon Ohmic. Channels 16-26: Silicon Junction.
 0 0 0 5 10
@@ -32,4 +32,4 @@
 0 28 -1 -1 -1
 0 29 -1 -1 -1
 0 30 -1 -1 -1
-0 31 4 0 31 # MSCF Trigger
+0 31 3 0 31 # MSCF Trigger

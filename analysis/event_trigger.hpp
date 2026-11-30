@@ -8,7 +8,7 @@ inline const EventTriggerConfig event_trigger{
     50.0,  // Window before the trigger, in ns.
     50.0,  // Window after the trigger, in ns.
     {
-        // Each row is {{detector_id, detector_seg, detector_ch}, module}.
+        // Each row is {{detector_type, detector_seg, detector_ch}, module}.
         // Silicon Ohmic, segment 5, on module 0.
         {{0, 5, 0}, 0},
         {{0, 5, 1}, 0},

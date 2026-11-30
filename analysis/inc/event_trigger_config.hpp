@@ -1,6 +1,6 @@
 #pragma once
 
-#include "detector_id_lookup.hpp"
+#include "detector_lookup.hpp"
 
 #include <vector>
 
@@ -13,7 +13,7 @@ struct EventTriggerSource {
     bool matches(const DetectorAddress& address, int hit_module) const
     {
         return (module == -1 || module == hit_module)
-            && detector.detector_id == address.detector_id
+            && detector.detector_type == address.detector_type
             && detector.detector_seg == address.detector_seg
             && detector.detector_ch == address.detector_ch;
     }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "detector_id_lookup.hpp"
+#include "detector_lookup.hpp"
 
 #include <RtypesCore.h>
 

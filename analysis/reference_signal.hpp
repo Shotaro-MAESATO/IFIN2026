@@ -6,7 +6,7 @@ namespace ana {
 inline constexpr double waveform_sample_period_ns = 2.0;
 
 // Positive values move the reference signals earlier before event building.
-inline constexpr double reference_time_advance_ns = 600.0;
+inline constexpr double reference_time_advance_ns = 700.0;
 
 // CFD parameters for reference waveforms.
 inline constexpr double reference_cfd_fraction = 0.20;

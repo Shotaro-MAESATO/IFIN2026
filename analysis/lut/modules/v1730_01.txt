@@ -1,4 +1,4 @@
-# Mod Ch detector_id detector_seg detector_ch
+# Mod Ch detector_type detector_seg detector_ch
 # -1 -1 -1 indicates an unconfigured channel.
 4 0 -1 -1 -1
 4 1 -1 -1 -1
@@ -7,7 +7,7 @@
 4 4 -1 -1 -1
 4 5 -1 -1 -1
 4 6 -1 -1 -1
-4 7 105 1 3
+4 7 -1 -1 -1
 4 8 -1 -1 -1
 4 9 -1 -1 -1
 4 10 -1 -1 -1
