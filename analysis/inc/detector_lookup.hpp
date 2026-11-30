@@ -66,7 +66,7 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
 }
 
 [[nodiscard]] inline DetectorLut load_all_module_luts(
-    const std::filesystem::path& manifest_path)
+    const std::filesystem::path& manifest_path, std::set<int>* module_numbers = nullptr)
 {
     std::ifstream input(manifest_path);
     if (!input) {
@@ -93,7 +93,7 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
         std::string filename;
         std::string extra;
         const auto location = manifest_path.string() + ":" + std::to_string(line_no);
-        if (!(row >> module_no >> filename) || (row >> extra)) {
+        if (!(row >> module_no >> filename) || module_no < 0 || (row >> extra)) {
             throw std::runtime_error(location + ": expected Mod relative_path");
         }
         if (std::filesystem::path(filename).is_absolute()) {
@@ -115,6 +115,9 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
     }
     if (input.bad() || !input.eof()) {
         throw std::runtime_error("Cannot read LUT manifest: " + manifest_path.string());
+    }
+    if (module_numbers) {
+        *module_numbers = std::move(modules);
     }
     return lut;
 }

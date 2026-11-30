@@ -1,8 +1,11 @@
 #pragma once
 
+#include "detector_lookup.hpp"
+
 #include <RtypesCore.h>
 
 #include <memory>
+#include <set>
 #include <vector>
 
 class TDirectory;
@@ -13,14 +16,12 @@ namespace ana {
 
 class ReferenceAnalysis {
 public:
-    static constexpr int board_count = 3;
-
-    ReferenceAnalysis();
+    ReferenceAnalysis(const std::set<int>& modules, const DetectorLut& lut);
     ~ReferenceAnalysis();
 
     void add_branches(TTree& tree);
     void clear_event();
-    void analyze(int board, double timestamp_ns, double corrected_ns,
+    void analyze(int board, int channel, double timestamp_ns, double corrected_ns,
                  const std::vector<Short_t>& waveform);
     bool finalize_event(bool build_events);
     double corrected_time_ns(int board) const;

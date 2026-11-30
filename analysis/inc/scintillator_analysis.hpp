@@ -2,9 +2,9 @@
 
 #include <RtypesCore.h>
 
-#include <limits>
 #include <memory>
-#include <vector>
+#include <set>
+#include <string>
 
 class TDirectory;
 class THttpServer;
@@ -12,10 +12,10 @@ class TTree;
 
 namespace ana {
 
-class LaBrAnalysis {
+class ScintillatorAnalysis {
 public:
-    LaBrAnalysis();
-    ~LaBrAnalysis();
+    ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids);
+    ~ScintillatorAnalysis();
 
     void add_branches(TTree& tree);
     void clear_event();

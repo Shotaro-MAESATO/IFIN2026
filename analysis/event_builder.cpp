@@ -174,6 +174,7 @@ struct CoincidenceHistograms {
     TH2I trigger_time_vs_event;
     TH1I silicon_multiplicity;
     TH1I labr_multiplicity;
+    TH1I bgo_multiplicity;
     TH1D module_offsets;
 
     CoincidenceHistograms(double window_ns, std::size_t event_count,
@@ -191,6 +192,8 @@ struct CoincidenceHistograms {
                        max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
           labr_multiplicity("labr_multi", "LaBr multiplicity;LaBr signals per event;Events",
                             max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
+          bgo_multiplicity("bgo_multi", "BGO multiplicity;BGO signals per event;Events",
+                           max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
           module_offsets("module_time_offsets", "Offsets added to raw timestamps;Module;Offset [ns]",
                          timing.empty() ? 1 : timing.rbegin()->first + 1, -0.5,
                          timing.empty() ? 0.5 : timing.rbegin()->first + 0.5)
@@ -201,6 +204,8 @@ struct CoincidenceHistograms {
         silicon_multiplicity.SetDirectory(nullptr);
         labr_multiplicity.SetDirectory(nullptr);
         labr_multiplicity.SetName("multi");
+        bgo_multiplicity.SetDirectory(nullptr);
+        bgo_multiplicity.SetName("multi");
         module_offsets.SetDirectory(nullptr);
         module_offsets.SetStats(false);
         for (const auto& [module, result] : timing) {
@@ -215,6 +220,7 @@ struct CoincidenceHistograms {
         visitor(directory_name.c_str(), trigger_time_vs_event);
         visitor("silicon/hit", silicon_multiplicity);
         visitor("LaBr", labr_multiplicity);
+        visitor("BGO", bgo_multiplicity);
         for (const auto& [module, result] : timing) {
             if (result.before) {
                 visitor(directory_name.c_str(), *result.before);
@@ -321,11 +327,12 @@ const std::string& EventBuilder::histogram_directory() const
 }
 
 void EventBuilder::record_event(std::size_t event_number, std::size_t first, std::size_t end,
-                                int silicon_size, int labr_size)
+                                int silicon_size, int labr_size, int bgo_size)
 {
     const auto& hits = state->hits;
     state->histograms->silicon_multiplicity.Fill(silicon_size);
     state->histograms->labr_multiplicity.Fill(labr_size);
+    state->histograms->bgo_multiplicity.Fill(bgo_size);
     const auto anchor = first + static_cast<std::size_t>(trigger_index(event_number));
     const double trigger_time_ns = hits[anchor].corrected_ns;
     for (std::size_t index = first; index < end; ++index) {

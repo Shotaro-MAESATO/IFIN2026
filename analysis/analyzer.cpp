@@ -1,6 +1,6 @@
 #include "inc/analyzer.hpp"
 #include "inc/silicon_analysis.hpp"
-#include "inc/labr_analysis.hpp"
+#include "inc/scintillator_analysis.hpp"
 #include "inc/detector_lookup.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/event_builder.hpp"
@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -54,10 +55,12 @@ class OnlineMonitor {
 public:
     OnlineMonitor(int port, const std::string& address, bool build_events,
                   ana::SiliconAnalysis& silicon,
-                  ana::ReferenceAnalysis& reference, ana::LaBrAnalysis& labr)
+                  ana::ReferenceAnalysis& reference, ana::ScintillatorAnalysis& labr,
+                  ana::ScintillatorAnalysis& bgo)
         : silicon(silicon),
           reference(reference),
           labr(labr),
+          bgo(bgo),
           server(server_options(port, address).c_str()),
           url("http://" + (address.empty() ? "127.0.0.1" : address) + ":" + std::to_string(port) + "/")
     {
@@ -156,6 +159,7 @@ private:
     {
         silicon.register_histograms(server);
         labr.register_histograms(server);
+        bgo.register_histograms(server);
         reference.register_histograms(server);
     }
 
@@ -187,6 +191,7 @@ private:
             silicon.reset_histograms();
             reference.reset_histograms();
             labr.reset_histograms();
+            bgo.reset_histograms();
             reset_request.SetTitle("");
             std::cerr << "Online analysis histograms reset\n";
         }
@@ -194,7 +199,8 @@ private:
 
     ana::SiliconAnalysis& silicon;
     ana::ReferenceAnalysis& reference;
-    ana::LaBrAnalysis& labr;
+    ana::ScintillatorAnalysis& labr;
+    ana::ScintillatorAnalysis& bgo;
     TNamed status{"status", "Starting"};
     TNamed reset_request{"reset_request", ""};
     THttpServer server;
@@ -320,15 +326,28 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         throw std::runtime_error("Expected energy, timestamp_ns, user_info[4] and analog_probe1");
     }
 
-    const auto lut = ana::load_all_module_luts(lut_path);
+    std::set<int> module_numbers;
+    const auto lut = ana::load_all_module_luts(lut_path, &module_numbers);
     ana::SiliconAnalysis silicon_analysis("calib/silicon/param/calib_param.txt");
     std::unique_ptr<EventBuilder> event_builder;
-    ReferenceAnalysis reference_analysis;
-    LaBrAnalysis labr_analysis;
+    ReferenceAnalysis reference_analysis(module_numbers, lut);
+    constexpr int labr_detector_count = 25;
+    std::set<int> labr_ids;
+    for (int id = 0; id < labr_detector_count; ++id) {
+        labr_ids.insert(id);
+    }
+    std::set<int> bgo_ids;
+    for (const auto& [module_channel, address] : lut) {
+        if (address.detector_type == static_cast<int>(DetectorType::BGO) && address.detector_seg >= 0) {
+            bgo_ids.insert(address.detector_seg);
+        }
+    }
+    ScintillatorAnalysis labr_analysis("LaBr", "labr", labr_ids);
+    ScintillatorAnalysis bgo_analysis("BGO", "bgo", bgo_ids);
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
         monitor = std::make_unique<OnlineMonitor>(online_port, online_address, build_events, silicon_analysis,
-                                                  reference_analysis, labr_analysis);
+                                                  reference_analysis, labr_analysis, bgo_analysis);
     }
     tree->SetBranchStatus("*", false);
     for (const auto* leaf : {static_cast<const TLeaf*>(module),
@@ -355,14 +374,6 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             continue;
         }
         const bool is_reference = address->detector_type == static_cast<int>(DetectorType::ReferenceSignal);
-        if (is_reference) {
-            if (address->detector_seg != module_number || address->detector_ch != channel_number
-                || module_number < 0 || module_number >= ReferenceAnalysis::board_count) {
-                throw std::runtime_error("Invalid reference signal address for module "
-                                         + std::to_string(module_number) + ", channel "
-                                         + std::to_string(channel_number));
-            }
-        }
         const bool is_trigger = build_events && event_trigger.matches(*address, module_number);
         const bool detector_signal = address->detector_seg >= 0 && address->detector_ch >= 0;
         if (!detector_signal && !is_trigger) {
@@ -429,6 +440,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
 
     silicon_analysis.add_branches(output_tree);
     labr_analysis.add_branches(output_tree);
+    bgo_analysis.add_branches(output_tree);
     reference_analysis.add_branches(output_tree);
 
     const char* analysis_phase = build_events ? "Building and analyzing events"
@@ -438,6 +450,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
         silicon_analysis.clear_event();
         labr_analysis.clear_event();
+        bgo_analysis.clear_event();
         reference_analysis.clear_event();
         trigger_index = -1;
         const int packed_anchor = event_builder
@@ -447,15 +460,15 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             const auto& raw = timed_hits[index];
             const auto& address = lut.at({raw.module, raw.channel});
             const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
-            const bool is_labr = detector_type == ana::DetectorType::LaBr;
+            const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::BGO;
             if (adc->GetBranch()->GetEntry(raw.entry) <= 0
-                || (!is_labr && (user_info_branch->GetEntry(raw.entry) <= 0
+                || (!is_scintillator && (user_info_branch->GetEntry(raw.entry) <= 0
                                  || waveform_branch->GetEntry(raw.entry) <= 0))) {
                 throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
             }
             const auto adc_value = static_cast<UShort_t>(adc->GetValue());
             const bool is_reference = detector_type == DetectorType::ReferenceSignal;
-            if (packed_anchor >= 0 && !is_labr && !is_reference
+            if (packed_anchor >= 0 && !is_scintillator && !is_reference
                 && index - first == static_cast<std::size_t>(packed_anchor)) {
                 trigger_index = silicon_analysis.stored_hit_count();
             }
@@ -468,10 +481,13 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                                       raw.timestamp_ns, raw.corrected_ns, adc_value);
                 break;
             case DetectorType::ReferenceSignal:
-                reference_analysis.analyze(address.detector_seg, raw.timestamp_ns,
+                reference_analysis.analyze(raw.module, raw.channel, raw.timestamp_ns,
                                            raw.corrected_ns, *input_waveform);
                 break;
             case DetectorType::BGO:
+                bgo_analysis.analyze(address.detector_seg, raw.module, raw.channel,
+                                     raw.timestamp_ns, raw.corrected_ns, adc_value);
+                break;
             case DetectorType::Unclassified:
             default:
                 silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, *input_waveform);
@@ -479,12 +495,13 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             }
         }
 
-        const bool ref_111 = reference_analysis.finalize_event(build_events);
-        if (build_events && ref_111) {
+        const bool ref_all1 = reference_analysis.finalize_event(build_events);
+        if (build_events && ref_all1) {
             silicon_analysis.fill_time_resolution(reference_analysis);
         }
 
-        const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0;
+        const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0
+            || bgo_analysis.size() > 0;
         // A standalone reference signal contributes to the CFD histograms only.
         if (event_builder || has_output_hits) {
             if (output_tree.Fill() < 0) {
@@ -492,7 +509,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             }
         }
         if (event_builder) {
-            event_builder->record_event(event_number, first, end, silicon_analysis.size(), labr_analysis.size());
+            event_builder->record_event(event_number, first, end, silicon_analysis.size(),
+                                        labr_analysis.size(), bgo_analysis.size());
         }
         first = end;
         analysis_progress.update(static_cast<Long64_t>(first));
@@ -509,6 +527,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     std::cerr << "Writing ROOT output: " << output_path << '\n';
     silicon_analysis.write(output);
     labr_analysis.write(output);
+    bgo_analysis.write(output);
     reference_analysis.write_histograms(output);
     if (event_builder) {
         event_builder->visit_histograms([&](const char* path, TH1& histogram) {

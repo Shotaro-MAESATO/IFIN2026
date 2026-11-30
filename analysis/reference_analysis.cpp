@@ -1,4 +1,5 @@
 #include "inc/reference_analysis.hpp"
+#include "inc/detector_type.hpp"
 #include "reference_signal.hpp"
 #include "inc/TWaveformAnalysis.hpp"
 
@@ -8,29 +9,45 @@
 #include <TTree.h>
 
 #include <algorithm>
-#include <array>
 #include <cstdio>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 
 namespace ana {
 
 struct ReferenceAnalysis::State {
+    explicit State(const std::set<int>& modules)
+        : board_slots(modules.empty() ? 1 : static_cast<std::size_t>(*modules.rbegin()) + 1),
+          module_numbers(modules),
+          waveforms(board_slots),
+          timing_ns(board_slots),
+          timestamp(board_slots),
+          timestamp_corrected(board_slots),
+          seen(board_slots),
+          duplicate(std::make_unique<Bool_t[]>(board_slots)),
+          signals(board_slots),
+          events_with_multiple(board_slots)
+    {
+    }
+
+    const std::size_t board_slots;
+    const std::set<int> module_numbers;
+    std::map<ModuleChannel, unsigned int> reference_counts;
     art::WaveformAnalyzer waveform_analyzer;
-    std::array<std::unique_ptr<TH1I>, board_count> timing_histograms;
+    std::map<int, std::unique_ptr<TH1I>> timing_histograms;
     std::unique_ptr<TH1I> event_status;
-    std::vector<std::vector<Short_t>> waveforms =
-        std::vector<std::vector<Short_t>>(board_count);
-    std::array<double, board_count> timing_ns{};
-    std::array<double, board_count> timestamp{};
-    std::array<double, board_count> timestamp_corrected{};
-    std::array<bool, board_count> seen{};
-    bool ref_111 = false;
-    std::array<bool, board_count> duplicate{};
-    std::array<Long64_t, board_count> signals{};
-    std::array<Long64_t, board_count> events_with_multiple{};
+    std::vector<std::vector<Short_t>> waveforms;
+    std::vector<double> timing_ns;
+    std::vector<double> timestamp;
+    std::vector<double> timestamp_corrected;
+    std::vector<bool> seen;
+    std::unique_ptr<Bool_t[]> duplicate;
+    std::vector<Long64_t> signals;
+    std::vector<Long64_t> events_with_multiple;
+    bool ref_all1 = false;
 
     void update_event_status_title()
     {
@@ -47,14 +64,27 @@ struct ReferenceAnalysis::State {
     }
 };
 
-ReferenceAnalysis::ReferenceAnalysis() : state(std::make_unique<State>())
+ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const DetectorLut& lut)
+    : state(std::make_unique<State>(modules))
 {
+    for (const auto& [module_channel, address] : lut) {
+        if (address.detector_type == static_cast<int>(DetectorType::ReferenceSignal)) {
+            const auto [module, channel] = module_channel;
+            if (address.detector_seg != module || address.detector_ch != channel) {
+                throw std::runtime_error("Invalid reference signal address for module "
+                                         + std::to_string(module) + ", channel "
+                                         + std::to_string(channel));
+            }
+            state->reference_counts.emplace(module_channel, 0);
+        }
+    }
+
     auto config = state->waveform_analyzer.GetConfig();
     config.cfdFraction = reference_cfd_fraction;
     config.cfdDelay = reference_cfd_delay_samples;
     config.cfdArmThreshold = reference_cfd_arm_threshold_adc;
     state->waveform_analyzer.SetConfig(config);
-    for (int board = 0; board < board_count; ++board) {
+    for (int board : state->module_numbers) {
         const auto name = "board" + std::to_string(board);
         const auto title = "Reference CFD timing - Board " + std::to_string(board)
             + ";CFD timing (samples);Signals";
@@ -80,9 +110,9 @@ ReferenceAnalysis::~ReferenceAnalysis() = default;
 
 void ReferenceAnalysis::add_branches(TTree& tree)
 {
-    const auto extent = "[" + std::to_string(board_count) + "]";
-    if (!tree.Branch("ref_111", &state->ref_111, "ref_111/O")
-        || !tree.Branch("duplicate_ref", state->duplicate.data(), ("duplicate_ref" + extent + "/O").c_str())
+    const auto extent = "[" + std::to_string(state->board_slots) + "]";
+    if (!tree.Branch("ref_all1", &state->ref_all1, "ref_all1/O")
+        || !tree.Branch("duplicate_ref", state->duplicate.get(), ("duplicate_ref" + extent + "/O").c_str())
         || !tree.Branch("ts_ns_ref", state->timestamp.data(), ("ts_ns_ref" + extent + "/D").c_str())
         || !tree.Branch("ts_corr_ns_ref", state->timestamp_corrected.data(),
                         ("ts_corr_ns_ref" + extent + "/D").c_str())
@@ -98,23 +128,30 @@ void ReferenceAnalysis::clear_event()
         waveform.clear();
     }
     const double missing = std::numeric_limits<double>::quiet_NaN();
-    state->timing_ns.fill(missing);
-    state->timestamp.fill(missing);
-    state->timestamp_corrected.fill(missing);
-    state->seen.fill(false);
-    state->ref_111 = false;
-    state->duplicate.fill(false);
+    std::fill(state->timing_ns.begin(), state->timing_ns.end(), missing);
+    std::fill(state->timestamp.begin(), state->timestamp.end(), missing);
+    std::fill(state->timestamp_corrected.begin(), state->timestamp_corrected.end(), missing);
+    std::fill(state->seen.begin(), state->seen.end(), false);
+    state->ref_all1 = false;
+    for (auto& [address, count] : state->reference_counts) {
+        count = 0;
+    }
+    std::fill_n(state->duplicate.get(), state->board_slots, false);
 }
 
-void ReferenceAnalysis::analyze(int board, double timestamp_ns, double corrected_ns,
+void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, double corrected_ns,
                                 const std::vector<Short_t>& waveform)
 {
+    auto& count = state->reference_counts.at({board, channel});
+    ++count;
     ++state->signals.at(board);
+    if (count > 1 && !state->duplicate[board]) {
+        state->duplicate[board] = true;
+        ++state->events_with_multiple[board];
+    }
+
+    // Retain the first reference payload for each board in the output branches.
     if (state->seen[board]) {
-        if (!state->duplicate[board]) {
-            state->duplicate[board] = true;
-            ++state->events_with_multiple[board];
-        }
         return;
     }
 
@@ -138,28 +175,30 @@ void ReferenceAnalysis::analyze(int board, double timestamp_ns, double corrected
 
 bool ReferenceAnalysis::finalize_event(bool build_events)
 {
-    const bool missing = std::any_of(state->seen.begin(), state->seen.end(),
-        [](bool seen) { return !seen; });
-    const bool duplicate = std::any_of(state->duplicate.begin(), state->duplicate.end(),
-        [](bool duplicated) { return duplicated; });
-    state->ref_111 = !missing && !duplicate;
+    bool missing = state->reference_counts.empty();
+    bool duplicate = false;
+    for (const auto& [address, count] : state->reference_counts) {
+        missing |= count == 0;
+        duplicate |= count > 1;
+    }
+    state->ref_all1 = !missing && !duplicate;
     if (build_events) {
         // Count duplicates as Multi even if another board is missing.
         int status = 0;
         if (duplicate) {
             status = 2;
-        } else if (state->ref_111) {
+        } else if (state->ref_all1) {
             status = 1;
         }
         state->event_status->Fill(status);
         state->update_event_status_title();
     }
-    return state->ref_111;
+    return state->ref_all1;
 }
 
 double ReferenceAnalysis::corrected_time_ns(int board) const
 {
-    if (board < 0 || board >= board_count || !state->seen[board]
+    if (board < 0 || static_cast<std::size_t>(board) >= state->board_slots || !state->seen[board]
         || !(state->timing_ns[board] >= 0.0)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -168,7 +207,7 @@ double ReferenceAnalysis::corrected_time_ns(int board) const
 
 void ReferenceAnalysis::print_summary(bool build_events) const
 {
-    for (int board = 0; board < board_count; ++board) {
+    for (int board : state->module_numbers) {
         std::cout << "Reference board " << board << ": " << state->signals[board]
                   << (build_events ? " packed signals, " : " analyzed signals, ")
                   << state->events_with_multiple[board]
@@ -181,7 +220,7 @@ void ReferenceAnalysis::register_histograms(THttpServer& server) const
     if (!server.Register("reference", state->event_status.get())) {
         throw std::runtime_error("Cannot register reference event status histogram");
     }
-    for (const auto& histogram : state->timing_histograms) {
+    for (const auto& [board, histogram] : state->timing_histograms) {
         if (!server.Register("reference/timing_cfd", histogram.get())) {
             throw std::runtime_error(std::string("Cannot register reference CFD histogram: ")
                                      + histogram->GetName());
@@ -198,7 +237,7 @@ void ReferenceAnalysis::write_histograms(TDirectory& output) const
     if (directory->GetMotherDir()->WriteTObject(state->event_status.get()) <= 0) {
         throw std::runtime_error("Cannot write reference event status histogram");
     }
-    for (const auto& histogram : state->timing_histograms) {
+    for (const auto& [board, histogram] : state->timing_histograms) {
         if (directory->WriteTObject(histogram.get()) <= 0) {
             throw std::runtime_error(std::string("Cannot write reference CFD histogram: ")
                                      + histogram->GetName());
@@ -210,7 +249,7 @@ void ReferenceAnalysis::reset_histograms()
 {
     state->event_status->Reset();
     state->update_event_status_title();
-    for (const auto& histogram : state->timing_histograms) {
+    for (const auto& [board, histogram] : state->timing_histograms) {
         histogram->Reset();
     }
 }
