@@ -332,6 +332,36 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         window_ns, state->event_ends.size(), max_multiplicity, state->timing, trigger);
 }
 
+EventBuilder::EventBuilder(ModuleBuffers reference_sample, const EventTriggerConfig& trigger)
+    : state(std::make_unique<State>())
+{
+    trigger.validate();
+    state->timing = synchronize_modules(reference_sample, 100000);
+    state->histograms = std::make_unique<CoincidenceHistograms>(
+        trigger.before_ns + trigger.after_ns, 100000, 32, state->timing, trigger);
+    state->histograms->trigger_time_vs_event.SetCanExtend(TH1::kXaxis);
+    for (auto* hist : {&state->histograms->silicon_multiplicity,
+                       &state->histograms->labr_multiplicity, &state->histograms->bgo_multiplicity}) {
+        hist->SetCanExtend(TH1::kXaxis);
+    }
+}
+
+double EventBuilder::module_offset(int module) const
+{
+    return state->timing.at(module).offset_ns;
+}
+
+void EventBuilder::record_coincidence(std::size_t event_number, double trigger_time,
+                                      const std::vector<TimedHit>& hits, int silicon, int labr, int bgo)
+{
+    state->histograms->silicon_multiplicity.Fill(silicon);
+    state->histograms->labr_multiplicity.Fill(labr);
+    state->histograms->bgo_multiplicity.Fill(bgo);
+    for (const auto& hit : hits) {
+        state->histograms->trigger_time_vs_event.Fill(event_number, hit.corrected_ns - trigger_time);
+    }
+}
+
 EventBuilder::~EventBuilder() = default;
 
 const std::vector<TimedHit>& EventBuilder::hits() const

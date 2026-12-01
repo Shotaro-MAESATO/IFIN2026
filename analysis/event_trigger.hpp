@@ -8,6 +8,9 @@ namespace ana {
 // Subtract this offset from BGO timestamps before sorting and building events.
 inline constexpr double bgo_minus_labr_offset_ns = -105.0;
 
+// Maximum out-of-order interval buffered by the live event builder (ns).
+inline constexpr double follow_reorder_ns = 1.0e9;
+
 inline const EventTriggerConfig event_trigger{
     50.0,  // Window before the trigger, in ns.
     50.0,  // Window after the trigger, in ns.

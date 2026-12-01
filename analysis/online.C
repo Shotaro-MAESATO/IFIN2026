@@ -57,3 +57,23 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
         throw std::runtime_error("Online analyzer stopped with an error");
     }
 }
+
+// Follow the latest run and its numbered wave files until Ctrl-C.
+// .x online.C("follow", false, 5955)  // Singles histograms.
+// .x online.C("follow", true, 5955)   // Built-event histograms.
+void online(const char* mode, bool build_events = false, int port = 5955,
+            const char* wave_directory = "../rawdata/wave", const char* bind_address = "")
+{
+    if (!mode || std::string(mode) != "follow" || port < 1 || port > 65535) {
+        throw std::invalid_argument("Expected online.C(\"follow\", build_events, port)");
+    }
+    const auto directory = std::filesystem::absolute(__FILE__).parent_path();
+    const auto command = "cd " + quote_shell_argument(directory.string())
+        + " && make analyzer && exec ./analyzer --follow --online " + std::to_string(port)
+        + (build_events ? " -b" : "")
+        + (*bind_address ? " --bind " + quote_shell_argument(bind_address) : "")
+        + " " + quote_shell_argument(wave_directory);
+    if (gSystem->Exec(command.c_str()) != 0) {
+        throw std::runtime_error("Follow analyzer stopped with an error");
+    }
+}

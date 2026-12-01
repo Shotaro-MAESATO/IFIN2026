@@ -66,8 +66,10 @@ int main(int argc, char* argv[])
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
                   << " [-b] [--verbose 0|1] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
+        std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
+    bool follow = false;
     bool build_events = false;
     int online_port = 0;
     int verbose_level = 0;
@@ -75,7 +77,9 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        if (argument == "-b" && !build_events) {
+        if (argument == "--follow") {
+            follow = true;
+        } else if (argument == "-b" && !build_events) {
             build_events = true;
         } else if (argument == "--verbose" && i + 1 < argc) {
             const std::string level = argv[++i];
@@ -115,6 +119,13 @@ int main(int argc, char* argv[])
     try {
         if (online_port != 0 && (online_address.empty() || online_address == "auto")) {
             online_address = detect_lan_address();
+        }
+        if (follow) {
+            if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {
+                return usage();
+            }
+            return ana::follow_wave_files(paths.empty() ? "../rawdata/wave" : paths.front(),
+                                          build_events, online_port, online_address);
         }
         std::string output_path;
         if (paths.size() >= 2) {
