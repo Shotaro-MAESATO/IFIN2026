@@ -14,12 +14,14 @@ namespace ana {
 
 class ScintillatorAnalysis {
 public:
-    ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids);
+    ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids,
+                         bool save_bgo_coincidence = false);
     ~ScintillatorAnalysis();
 
     void add_branches(TTree& tree);
     void clear_event();
     void analyze(int detector, int module, int channel, double ts, double ts_corr, UShort_t adc);
+    void match_bgo(const ScintillatorAnalysis& bgo);
     int size() const;
     void write(TDirectory& output) const;
     void register_histograms(THttpServer& server) const;

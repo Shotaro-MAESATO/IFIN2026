@@ -7,15 +7,15 @@
 namespace ana {
 
 struct EventTriggerSource {
-    DetectorAddress detector;
+    DetectorAddress detector; // Use -1 for any segment or channel.
     int module = -1; // Use -1 to match any module with this detector address.
 
     bool matches(const DetectorAddress& address, int hit_module) const
     {
         return (module == -1 || module == hit_module)
             && detector.detector_type == address.detector_type
-            && detector.detector_seg == address.detector_seg
-            && detector.detector_ch == address.detector_ch;
+            && (detector.detector_seg == -1 || detector.detector_seg == address.detector_seg)
+            && (detector.detector_ch == -1 || detector.detector_ch == address.detector_ch);
     }
 };
 

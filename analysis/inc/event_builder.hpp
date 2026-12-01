@@ -24,6 +24,7 @@ struct TimedHit {
     bool is_trigger = false;
     bool use_for_alignment = true;
     bool is_reference = false;
+    bool is_bgo = false;
 };
 
 using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
@@ -31,7 +32,8 @@ using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
 class EventBuilder {
 public:
     EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
-                 const EventTriggerConfig& trigger, double reference_shift_ns = 0.0);
+                 const EventTriggerConfig& trigger, double reference_shift_ns = 0.0,
+                 double bgo_offset_ns = 0.0);
     ~EventBuilder();
 
     const std::vector<TimedHit>& hits() const;

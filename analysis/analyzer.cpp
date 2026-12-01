@@ -14,6 +14,7 @@
 #include <TH1.h>
 #include <THttpServer.h>
 #include <TNamed.h>
+#include <TROOT.h>
 #include <TSystem.h>
 #include <TParameter.h>
 #include <TLeaf.h>
@@ -72,9 +73,8 @@ public:
         if (!build_events) {
             register_detector_histograms();
         }
-        if (address.empty() || address == "127.0.0.1") {
-            register_reset_command();
-        } else {
+        register_reset_command();
+        if (!address.empty() && address != "127.0.0.1") {
             server.AddLocation("currentdir/", "/dev/null/");
         }
         server.SetItemField("/", "_monitoring", "1000");
@@ -178,7 +178,9 @@ private:
         const auto action = "reinterpret_cast<TNamed*>(" + std::to_string(request_address)
             + "ULL)->SetTitle(\"requested\")";
         constexpr const char* reset_command = "/ResetHistograms";
-        if (!server.RegisterCommand(reset_command, action.c_str(), "button;rootsys/icons/ed_delete.png")) {
+        const std::string icons_path = std::string(TROOT::GetDataDir().Data()) + "/icons/";
+        server.AddLocation("monitor-icons/", icons_path.c_str());
+        if (!server.RegisterCommand(reset_command, action.c_str(), "button;monitor-icons/ed_execute.png")) {
             throw std::runtime_error("Cannot register the histogram reset command");
         }
         server.Restrict(reset_command, "allow=all");
@@ -331,19 +333,13 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     ana::SiliconAnalysis silicon_analysis("calib/silicon/param/calib_param.txt");
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis(module_numbers, lut);
-    constexpr int labr_detector_count = 25;
-    std::set<int> labr_ids;
-    for (int id = 0; id < labr_detector_count; ++id) {
-        labr_ids.insert(id);
+    constexpr int scintillator_detector_count = 25;
+    std::set<int> scintillator_ids;
+    for (int id = 0; id < scintillator_detector_count; ++id) {
+        scintillator_ids.insert(id);
     }
-    std::set<int> bgo_ids;
-    for (const auto& [module_channel, address] : lut) {
-        if (address.detector_type == static_cast<int>(DetectorType::BGO) && address.detector_seg >= 0) {
-            bgo_ids.insert(address.detector_seg);
-        }
-    }
-    ScintillatorAnalysis labr_analysis("LaBr", "labr", labr_ids);
-    ScintillatorAnalysis bgo_analysis("BGO", "bgo", bgo_ids);
+    ScintillatorAnalysis labr_analysis("LaBr", "labr", scintillator_ids, build_events);
+    ScintillatorAnalysis bgo_analysis("BGO", "bgo", scintillator_ids);
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
         monitor = std::make_unique<OnlineMonitor>(online_port, online_address, build_events, silicon_analysis,
@@ -353,6 +349,17 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     for (const auto* leaf : {static_cast<const TLeaf*>(module),
                             static_cast<const TLeaf*>(module_channel), timestamp}) {
         tree->SetBranchStatus(leaf->GetBranch()->GetName(), true);
+    }
+
+    std::map<int, int> alignment_channels;
+    for (const auto& [module_channel, address] : lut) {
+        if (address.detector_type == static_cast<int>(DetectorType::ReferenceSignal)) {
+            const auto [module_number, channel_number] = module_channel;
+            const auto [entry, inserted] = alignment_channels.try_emplace(module_number, channel_number);
+            if (!inserted) {
+                entry->second = std::max(entry->second, channel_number);
+            }
+        }
     }
 
     ana::ModuleBuffers buffers;
@@ -383,9 +390,12 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         if (!std::isfinite(time_ns)) {
             throw std::runtime_error("Invalid timestamp at entry " + std::to_string(entry));
         }
+        const auto alignment_channel = alignment_channels.find(module_number);
+        const bool use_for_alignment = is_reference && alignment_channel != alignment_channels.end()
+            && channel_number == alignment_channel->second;
         const ana::TimedHit hit{
             entry, module_number, channel_number, time_ns, time_ns, is_trigger,
-            detector_signal && !is_reference, is_reference
+            use_for_alignment, is_reference, address->detector_type == static_cast<int>(DetectorType::BGO)
         };
         if (build_events) {
             buffers[module_number].push_back(hit);
@@ -403,7 +413,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     if (build_events) {
         event_builder = std::make_unique<EventBuilder>(
             std::move(buffers), alignment_entries, event_trigger,
-            -reference_time_advance_ns);
+            -reference_time_advance_ns, bgo_minus_labr_offset_ns);
         if (monitor) {
             monitor->register_event_build_histograms(*event_builder);
             monitor->show_coincidence_panels(event_builder->histogram_directory());
@@ -496,6 +506,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             }
         }
 
+        if (build_events) {
+            labr_analysis.match_bgo(bgo_analysis);
+        }
+
         const bool ref_all1 = reference_analysis.finalize_event(build_events);
         if (build_events && ref_all1) {
             silicon_analysis.fill_time_resolution(reference_analysis);
@@ -503,8 +517,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
 
         const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0
             || bgo_analysis.size() > 0;
-        // A standalone reference signal contributes to the CFD histograms only.
-        if (event_builder || has_output_hits) {
+        const bool has_standalone_reference = !build_events && timed_hits[first].is_reference;
+        if (event_builder || has_output_hits || has_standalone_reference) {
             if (output_tree.Fill() < 0) {
                 throw std::runtime_error("Cannot write output event");
             }
@@ -545,7 +559,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             throw std::runtime_error("Cannot write trigger windows");
         }
         const TParameter<double> reference_shift("reference_time_shift_ns", -reference_time_advance_ns);
-        if (output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0) {
+        const TParameter<double> bgo_offset("bgo_minus_labr_offset_ns", bgo_minus_labr_offset_ns);
+        if (output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0
+            || output.WriteTObject(&bgo_offset) <= 0) {
             throw std::runtime_error("Cannot write coincidence settings");
         }
     }

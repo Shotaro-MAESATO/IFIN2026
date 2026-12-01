@@ -5,6 +5,7 @@
 #include <THttpServer.h>
 #include <TTree.h>
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -23,6 +24,8 @@ constexpr double energy_max = 20.0;
 struct Spectra {
     std::unique_ptr<TH1I> adc;
     std::unique_ptr<TH1I> energy;
+    std::unique_ptr<TH1I> bgo_coin;
+    std::unique_ptr<TH1I> bgo_no_coin;
 };
 
 }
@@ -42,6 +45,8 @@ struct ScintillatorAnalysis::State {
     std::vector<double> ts, ts_corr, energy;
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
+    std::vector<bool> bgo_coin;
+    bool save_bgo_coincidence = false;
 
     template <typename Visitor>
     void visit(Visitor visitor) const
@@ -49,14 +54,20 @@ struct ScintillatorAnalysis::State {
         for (const auto& [id, spectrum] : spectra) {
             visitor(directory + "/adc", *spectrum.adc);
             visitor(directory + "/energy", *spectrum.energy);
+            if (spectrum.bgo_coin) {
+                visitor(directory + "/bgo_coin", *spectrum.bgo_coin);
+                visitor(directory + "/bgo_no_coin", *spectrum.bgo_no_coin);
+            }
         }
     }
 };
 
 ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string suffix,
-                                           const std::set<int>& detector_ids)
+                                           const std::set<int>& detector_ids,
+                                           bool save_bgo_coincidence)
     : state(std::make_unique<State>(std::move(directory), std::move(suffix)))
 {
+    state->save_bgo_coincidence = save_bgo_coincidence;
     for (int detector : detector_ids) {
         const auto number = std::to_string(detector);
         const auto adc_name = state->suffix + "_adc_" + number;
@@ -70,6 +81,18 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
             energy_name.c_str(), (title + " calibrated energy;Energy [MeV];Counts").c_str(),
             energy_bins, energy_min, energy_max);
         spectrum.energy->SetDirectory(nullptr);
+        if (state->save_bgo_coincidence) {
+            const auto coin_name = state->suffix + "_bgo_coin_adc_" + number;
+            spectrum.bgo_coin = std::make_unique<TH1I>(
+                coin_name.c_str(), (title + " ADC in coincidence with BGO;ADC;Counts").c_str(),
+                adc_bins, adc_min, adc_max);
+            spectrum.bgo_coin->SetDirectory(nullptr);
+            const auto no_coin_name = state->suffix + "_bgo_no_coin_adc_" + number;
+            spectrum.bgo_no_coin = std::make_unique<TH1I>(
+                no_coin_name.c_str(), (title + " ADC without matching BGO;ADC;Counts").c_str(),
+                adc_bins, adc_min, adc_max);
+            spectrum.bgo_no_coin->SetDirectory(nullptr);
+        }
     }
 }
 
@@ -86,7 +109,8 @@ void ScintillatorAnalysis::add_branches(TTree& tree)
         || !tree.Branch(("ts_ns" + suffix).c_str(), &state->ts)
         || !tree.Branch(("ts_corr_ns" + suffix).c_str(), &state->ts_corr)
         || !tree.Branch(("adc" + suffix).c_str(), &state->adc)
-        || !tree.Branch(("energy" + suffix).c_str(), &state->energy)) {
+        || !tree.Branch(("energy" + suffix).c_str(), &state->energy)
+        || (state->save_bgo_coincidence && !tree.Branch("bgo_coin_labr", &state->bgo_coin))) {
         throw std::runtime_error("Cannot create " + state->directory + " output branches");
     }
 }
@@ -101,6 +125,7 @@ void ScintillatorAnalysis::clear_event()
     state->ts_corr.clear();
     state->adc.clear();
     state->energy.clear();
+    state->bgo_coin.clear();
 }
 
 void ScintillatorAnalysis::analyze(int detector, int module, int channel, double ts, double ts_corr, UShort_t adc)
@@ -119,6 +144,19 @@ void ScintillatorAnalysis::analyze(int detector, int module, int channel, double
     state->energy.push_back(std::numeric_limits<double>::quiet_NaN());
     ++state->size;
     spectrum->second.adc->Fill(adc);
+}
+
+void ScintillatorAnalysis::match_bgo(const ScintillatorAnalysis& bgo)
+{
+    const auto& bgo_ids = bgo.state->detector;
+    for (std::size_t index = 0; index < state->detector.size(); ++index) {
+        const int id = state->detector[index];
+        const bool matched = std::find(bgo_ids.begin(), bgo_ids.end(), id) != bgo_ids.end();
+        state->bgo_coin.push_back(matched);
+        auto& spectrum = state->spectra.at(id);
+        auto& histogram = matched ? *spectrum.bgo_coin : *spectrum.bgo_no_coin;
+        histogram.Fill(state->adc[index]);
+    }
 }
 
 int ScintillatorAnalysis::size() const

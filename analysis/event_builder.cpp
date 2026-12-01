@@ -35,13 +35,15 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         throw std::runtime_error("Module 0 has no mapped hits for timestamp alignment");
     }
 
-    std::vector<double> reference;
+    std::vector<std::pair<Long64_t, double>> reference;
     for (const auto& hit : reference_buffer->second) {
-        if (hit.use_for_alignment && hit.entry < scan_entries) {
-            reference.push_back(hit.timestamp_ns);
+        if (hit.use_for_alignment) {
+            reference.emplace_back(hit.entry, hit.timestamp_ns);
         }
     }
-    std::sort(reference.begin(), reference.end());
+    if (reference.empty()) {
+        throw std::runtime_error("No hits on the selected reference channel for module 0");
+    }
 
     std::map<int, ModuleTiming> timing;
     timing.try_emplace(reference_module);
@@ -61,51 +63,72 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         result.before->SetDirectory(nullptr);
         result.after->SetDirectory(nullptr);
 
-        std::vector<double> differences;
-        for (const auto& hit : hits) {
-            if (hit.entry >= scan_entries) {
+        if (std::none_of(hits.begin(), hits.end(), [](const TimedHit& hit) {
+                return hit.use_for_alignment;
+            })) {
+            throw std::runtime_error("No hits on the selected reference channel for module " + suffix);
+        }
+        const auto max_entries = std::max(reference.back().first, hits.back().entry) + 1;
+        auto sample_entries = std::clamp(scan_entries, Long64_t{1}, max_entries);
+        while (true) {
+            std::vector<double> reference_times;
+            for (const auto& [entry, timestamp] : reference) {
+                if (entry >= sample_entries) {
+                    break;
+                }
+                reference_times.push_back(timestamp);
+            }
+            std::sort(reference_times.begin(), reference_times.end());
+            result.before->Reset();
+            std::vector<double> differences;
+            for (const auto& hit : hits) {
+                if (hit.entry >= sample_entries) {
+                    break;
+                }
+                if (!hit.use_for_alignment) {
+                    continue;
+                }
+                const double earliest_ns = hit.timestamp_ns - search_ns + 2.0;
+                const double latest_ns = hit.timestamp_ns + search_ns - 2.0;
+                auto match = std::lower_bound(reference_times.begin(), reference_times.end(), earliest_ns);
+                for (; match != reference_times.end() && *match < latest_ns; ++match) {
+                    const double difference = *match - hit.timestamp_ns;
+                    differences.push_back(difference);
+                    result.before->Fill(difference);
+                }
+            }
+
+            const int peak_bin = result.before->GetMaximumBin();
+            const double peak = result.before->GetBinCenter(peak_bin);
+            double sum = 0.0;
+            int peak_pairs = 0;
+            for (double difference : differences) {
+                if (std::abs(difference - peak) <= peak_half_width_ns) {
+                    sum += difference;
+                    ++peak_pairs;
+                }
+            }
+            double outside_peak_max = 0.0;
+            for (int bin = 1; bin <= bins; ++bin) {
+                if (std::abs(result.before->GetBinCenter(bin) - peak) > peak_half_width_ns) {
+                    outside_peak_max = std::max(outside_peak_max, result.before->GetBinContent(bin));
+                }
+            }
+            if (peak_pairs >= 10 && result.before->GetBinContent(peak_bin) > 2.0 * outside_peak_max) {
+                result.offset_ns = sum / peak_pairs;
+                for (double difference : differences) {
+                    result.after->Fill(difference - result.offset_ns);
+                }
                 break;
             }
-            if (!hit.use_for_alignment) {
-                continue;
+            if (sample_entries == max_entries) {
+                throw std::runtime_error("No clear reference timestamp peak for module " + suffix
+                                         + " relative to module 0 after scanning "
+                                         + std::to_string(sample_entries) + " input entries");
             }
-            const double earliest_ns = hit.timestamp_ns - search_ns + 2.0;
-            const double latest_ns = hit.timestamp_ns + search_ns - 2.0;
-            auto match = std::lower_bound(reference.begin(), reference.end(), earliest_ns);
-            for (; match != reference.end() && *match < latest_ns; ++match) {
-                const double difference = *match - hit.timestamp_ns;
-                differences.push_back(difference);
-                result.before->Fill(difference);
-            }
-        }
-
-        const int peak_bin = result.before->GetMaximumBin();
-        const double peak = result.before->GetBinCenter(peak_bin);
-        double sum = 0.0;
-        int peak_pairs = 0;
-        for (double difference : differences) {
-            if (std::abs(difference - peak) <= peak_half_width_ns) {
-                sum += difference;
-                ++peak_pairs;
-            }
-        }
-        double outside_peak_max = 0.0;
-        for (int bin = 1; bin <= bins; ++bin) {
-            if (std::abs(result.before->GetBinCenter(bin) - peak) > peak_half_width_ns) {
-                outside_peak_max = std::max(outside_peak_max, result.before->GetBinContent(bin));
-            }
-        }
-        if (peak_pairs < 10 || result.before->GetBinContent(peak_bin) <= 2.0 * outside_peak_max) {
-            throw std::runtime_error("No clear time difference peak for module " + suffix
-                                     + " relative to module 0 in the alignment sample ("
-                                     + std::to_string(peak_pairs) + " local pairs, "
-                                     + std::to_string(differences.size()) + " total pairs, peak "
-                                     + std::to_string(peak) + " ns, background maximum "
-                                     + std::to_string(outside_peak_max) + ")");
-        }
-        result.offset_ns = sum / peak_pairs;
-        for (double difference : differences) {
-            result.after->Fill(difference - result.offset_ns);
+            sample_entries += std::min(sample_entries, max_entries - sample_entries);
+            std::cerr << "Expanding reference alignment sample for module " << module
+                      << " to " << sample_entries << " input entries" << std::endl;
         }
         for (auto& hit : hits) {
             hit.corrected_ns = hit.timestamp_ns + result.offset_ns;
@@ -267,7 +290,7 @@ void EventTriggerConfig::validate() const
 }
 
 EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
-                           const EventTriggerConfig& trigger, double reference_shift_ns)
+                           const EventTriggerConfig& trigger, double reference_shift_ns, double bgo_offset_ns)
     : state(std::make_unique<State>())
 {
     trigger.validate();
@@ -276,6 +299,9 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         std::cout << "Module " << module << " timestamp offset: " << result.offset_ns << " ns\n";
     }
 
+    if (!std::isfinite(bgo_offset_ns)) {
+        throw std::invalid_argument("BGO timestamp offset must be finite");
+    }
     if (!std::isfinite(reference_shift_ns)) {
         throw std::invalid_argument("Reference timestamp shift must be finite");
     }
@@ -283,6 +309,8 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         for (auto& hit : hits) {
             if (hit.is_reference) {
                 hit.corrected_ns += reference_shift_ns;
+            } else if (hit.is_bgo) {
+                hit.corrected_ns -= bgo_offset_ns;
             }
         }
     }
