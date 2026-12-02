@@ -314,7 +314,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
                 break;
             case DetectorType::LaBr:
-                labr_analysis.analyze(address.detector_seg, raw.module, raw.channel,
+                labr_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
                                       raw.timestamp_ns, raw.corrected_ns, adc_value);
                 break;
             case DetectorType::ReferenceSignal:
@@ -322,7 +322,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                                            raw.corrected_ns, waveform.read(raw.entry));
                 break;
             case DetectorType::BGO:
-                bgo_analysis.analyze(address.detector_seg, raw.module, raw.channel,
+                bgo_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
                                      raw.timestamp_ns, raw.corrected_ns, adc_value);
                 break;
             case DetectorType::Unclassified:

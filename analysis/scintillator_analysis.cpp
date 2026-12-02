@@ -15,6 +15,8 @@
 
 namespace {
 
+constexpr const char* group_names[] = {"A", "B", "C", "-B", "-A"};
+
 constexpr int adc_bins = 1000;
 constexpr double adc_min = 0.0;
 constexpr double adc_max = 16000.0;
@@ -42,7 +44,7 @@ struct ScintillatorAnalysis::State {
     const std::string directory;
     const std::string suffix;
     int size = 0;
-    std::vector<int> detector, module, channel;
+    std::vector<int> detector, segment, detector_channel, module, channel;
     std::vector<double> ts, ts_corr, energy;
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
@@ -53,11 +55,12 @@ struct ScintillatorAnalysis::State {
     void visit(Visitor visitor) const
     {
         for (const auto& [id, spectrum] : spectra) {
-            visitor(directory + "/adc", *spectrum.adc);
-            visitor(directory + "/energy", *spectrum.energy);
+            const auto group = directory + "/" + group_names[id / 5];
+            visitor(group + "/adc", *spectrum.adc);
+            visitor(group + "/energy", *spectrum.energy);
             if (spectrum.bgo_coin) {
-                visitor(directory + "/bgo_coin", *spectrum.bgo_coin);
-                visitor(directory + "/bgo_no_coin", *spectrum.bgo_no_coin);
+                visitor(group + "/bgo_coin", *spectrum.bgo_coin);
+                visitor(group + "/bgo_no_coin", *spectrum.bgo_no_coin);
             }
         }
     }
@@ -73,7 +76,7 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
         const auto number = std::to_string(detector);
         const auto adc_name = state->suffix + "_adc_" + number;
         const auto energy_name = state->suffix + "_energy_" + number;
-        const auto title = state->directory + " " + number;
+        const auto title = state->directory + " " + group_names[detector / 5] + std::to_string(detector % 5 + 1);
         auto& spectrum = state->spectra[detector];
         spectrum.adc = std::make_unique<TH1I>(
             adc_name.c_str(), (title + " ADC;ADC;Counts").c_str(), adc_bins, adc_min, adc_max);
@@ -107,6 +110,8 @@ void ScintillatorAnalysis::add_branches(TTree& tree)
         || !tree.Branch(("module" + suffix).c_str(), &state->module)
         || !tree.Branch(("channel" + suffix).c_str(), &state->channel)
         || !tree.Branch(("id" + suffix).c_str(), &state->detector)
+        || !tree.Branch(("seg" + suffix).c_str(), &state->segment)
+        || !tree.Branch(("ch" + suffix).c_str(), &state->detector_channel)
         || !tree.Branch(("ts_ns" + suffix).c_str(), &state->ts)
         || !tree.Branch(("ts_corr_ns" + suffix).c_str(), &state->ts_corr)
         || !tree.Branch(("adc" + suffix).c_str(), &state->adc)
@@ -120,6 +125,8 @@ void ScintillatorAnalysis::clear_event()
 {
     state->size = 0;
     state->detector.clear();
+    state->segment.clear();
+    state->detector_channel.clear();
     state->module.clear();
     state->channel.clear();
     state->ts.clear();
@@ -129,14 +136,21 @@ void ScintillatorAnalysis::clear_event()
     state->bgo_coin.clear();
 }
 
-void ScintillatorAnalysis::analyze(int detector, int module, int channel, double ts, double ts_corr, UShort_t adc)
+void ScintillatorAnalysis::analyze(int segment, int detector_channel, int module, int channel, double ts, double ts_corr, UShort_t adc)
 {
+    if (segment < 0 || segment >= 5 || detector_channel < 1 || detector_channel > 5) {
+        throw std::runtime_error("Invalid scintillator segment/channel");
+    }
+    // Preserve the original flat ID while identifying hits by both LUT coordinates.
+    const int detector = segment * 5 + detector_channel - 1;
     const auto spectrum = state->spectra.find(detector);
     if (spectrum == state->spectra.end()) {
         throw std::runtime_error("Invalid " + state->directory + " detector_seg: "
                                  + std::to_string(detector));
     }
     state->detector.push_back(detector);
+    state->segment.push_back(segment);
+    state->detector_channel.push_back(detector_channel);
     state->module.push_back(module);
     state->channel.push_back(channel);
     state->ts.push_back(ts);

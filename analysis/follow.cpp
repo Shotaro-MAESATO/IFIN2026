@@ -201,10 +201,10 @@ private:
             silicon.analyze(signal.address, h, signal.adc, info, signal.waveform);
             break;
         case DetectorType::LaBr:
-            labr.analyze(signal.address.detector_seg, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
+            labr.analyze(signal.address.detector_seg, signal.address.detector_ch, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
             break;
         case DetectorType::BGO:
-            bgo.analyze(signal.address.detector_seg, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
+            bgo.analyze(signal.address.detector_seg, signal.address.detector_ch, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
             break;
         case DetectorType::ReferenceSignal:
             reference.analyze(h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.waveform);

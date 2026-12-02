@@ -20,7 +20,7 @@ public:
 
     void add_branches(TTree& tree);
     void clear_event();
-    void analyze(int detector, int module, int channel, double ts, double ts_corr, UShort_t adc);
+    void analyze(int segment, int detector_channel, int module, int channel, double ts, double ts_corr, UShort_t adc);
     void match_bgo(const ScintillatorAnalysis& bgo);
     int size() const;
     void write(TDirectory& output) const;
