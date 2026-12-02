@@ -23,8 +23,10 @@ std::string quote_shell_argument(const std::string& value)
 
 }
 
+// Use the final wave_input argument to analyze completed wave splits.
+// .x online.C(79, true, 5955, "", "", 0, true)
 void online(int run_number = 20, bool build_events = false, int port = 5955,
-            const char* output_path = "", const char* bind_address = "", int verbose_level = 0)
+            const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool wave_input = false)
 {
     if (run_number < 0 || run_number > 9999 || port < 1 || port > 65535) {
         throw std::invalid_argument("Expected run number 0-9999 and HTTP port 1-65535");
@@ -37,7 +39,7 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
     std::ostringstream run;
     run << std::setw(4) << std::setfill('0') << run_number;
     const auto input = "data/run" + run.str() + ".root";
-    if (!fs::is_regular_file(directory / input)) {
+    if (!wave_input && !fs::is_regular_file(directory / input)) {
         throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
     }
     const auto build_command = "make -C " + quote_shell_argument(directory.string()) + " analyzer";
@@ -49,10 +51,22 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
     const auto output = *output_path ? fs::path(output_path).string() : default_output;
     const auto bind_option = *bind_address
         ? " --bind " + quote_shell_argument(bind_address) : std::string();
-    const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
+    std::string input_argument = quote_shell_argument(input);
+    std::string preparation;
+    if (wave_input) {
+        fs::create_directories(directory / "rootfile");
+        // Keep the merged input until the analyzer and its HTTP server exit.
+        preparation = "set -e; wave_stage=$(mktemp -d rootfile/.online-wave.XXXXXX); "
+            "trap 'rm -f -- \"$wave_stage/wave.root\"; rmdir -- \"$wave_stage\"' EXIT; "
+            "root -l -b -q \"tool/prepare_wave.C(" + std::to_string(run_number)
+            + ",\\\"$wave_stage/wave.root\\\")\"; ";
+        input_argument = "\"$wave_stage/wave.root\"";
+    }
+    const auto command = "cd " + quote_shell_argument(directory.string()) + " && "
+        + preparation + "./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
         + " --verbose " + std::to_string(verbose_level) + " "
-        + quote_shell_argument(input) + " " + quote_shell_argument(output);
+        + input_argument + " " + quote_shell_argument(output);
     if (gSystem->Exec(command.c_str()) != 0) {
         throw std::runtime_error("Online analyzer stopped with an error");
     }
