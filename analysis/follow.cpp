@@ -1,3 +1,4 @@
+#include "inc/wave_splits.hpp"
 #include "inc/analyzer.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/online_monitor.hpp"
@@ -16,42 +17,12 @@
 #include <limits>
 #include <algorithm>
 #include <optional>
-#include <regex>
 #include <tuple>
 
 namespace ana {
 namespace {
 
 namespace fs = std::filesystem;
-using Split = std::pair<int, int>;
-using Catalog = std::map<Split, fs::path>;
-
-Catalog find_splits(const fs::path& directory)
-{
-    static const std::regex pattern(R"(^run([0-9]{4})_([0-9]{4,})_IFIN2026_wave\.root$)");
-    Catalog files;
-    for (const auto& file : fs::directory_iterator(directory)) {
-        const auto name = file.path().filename().string();
-        std::smatch match;
-        if (std::regex_match(name, match, pattern) && file.is_regular_file()) {
-            files.emplace(Split{std::stoi(match[1]), std::stoi(match[2])}, file.path());
-        }
-    }
-    return files;
-}
-
-// Require the final ROOT free-list record and the matching on-disk file length.
-// Never recover an unfinished file by scanning baskets on the DAQ machine.
-std::unique_ptr<TFile> open_completed(const fs::path& path)
-{
-    std::unique_ptr<TFile> file(TFile::Open(path.c_str(), "READ"));
-    if (!file || file->IsZombie() || file->TestBit(TFile::kRecovered)
-        || file->GetSeekFree() <= 0 || file->GetEND() != file->GetSize()) {
-        return nullptr;
-    }
-    return file;
-}
-
 struct Signal {
     TimedHit time;
     DetectorAddress address;

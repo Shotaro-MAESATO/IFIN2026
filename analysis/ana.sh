@@ -4,12 +4,13 @@
 #   ./ana.sh 0020     # Analyze individual signals from data/run0020.root.
 #   ./ana.sh 0020 -b  # Build coincidence events from data/run0020.root.
 #   ./ana.sh 0020 -b --verbose 1  # Save processed waveforms.
+#   ./ana.sh 0077 --wave -b  # Analyze completed wave splits together.
 # Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
 
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s run_num [-b] [--verbose 0|1]\n' "$0" >&2
+    printf 'Usage: %s run_num [--wave] [-b] [--verbose 0|1]\n' "$0" >&2
     exit 1
 }
 
@@ -24,10 +25,15 @@ if [[ "$run_number" =~ ^run([0-9]{4})\.root$ ]]; then
 fi
 [[ "$run_number" =~ ^[0-9]{1,4}$ ]] || usage
 
+wave=false
 build_events=false
 verbose_level=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --wave)
+            wave=true
+            shift
+            ;;
         -b)
             build_events=true
             shift
@@ -48,7 +54,7 @@ input="data/$filename"
 if [[ ! -f "$input" && -f "$filename" ]]; then
     input="$filename"
 fi
-if [[ ! -f "$input" ]]; then
+if [[ "$wave" == false && ! -f "$input" ]]; then
     printf 'Input not found: %s\n' "$input" >&2
     exit 1
 fi
@@ -62,9 +68,15 @@ if [[ ! -x ./analyzer ]]; then
     exit 1
 fi
 
+mkdir -p rootfile
 stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
 staged_output="$stage_dir/${output##*/}"
-trap 'rm -f -- "$staged_output"; rmdir -- "$stage_dir"' EXIT
+trap 'rm -f -- "$staged_output" "$stage_dir/wave.root"; rmdir -- "$stage_dir"' EXIT
+
+if [[ "$wave" == true ]]; then
+    input="$stage_dir/wave.root"
+    root -l -b -q "tool/prepare_wave.C($((10#$run_id)),\"$input\")"
+fi
 
 if [[ "$build_events" == true ]]; then
     ./analyzer -b --verbose "$verbose_level" "$input" "$staged_output"
