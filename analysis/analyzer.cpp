@@ -1,4 +1,5 @@
 #include "inc/online_monitor.hpp"
+#include "inc/input_waveform.hpp"
 #include "inc/analyzer.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/scintillator_analysis.hpp"
@@ -133,8 +134,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     if (!tree) {
         tree = input.Get<TTree>("event");
     }
+    if (!tree) tree = input.Get<TTree>("wave");
     if (!tree) {
-        throw std::runtime_error("Expected input TTree named tree or event");
+        throw std::runtime_error("Expected input TTree named tree, event or wave");
     }
 
     auto* module = find_scalar_leaf(*tree, "module");
@@ -151,10 +153,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     const auto* timestamp = find_scalar_leaf(*tree, "timestamp_ns");
     const auto* user_info_leaf = tree->GetLeaf("user_info");
     auto* user_info_branch = tree->GetBranch("user_info");
-    auto* waveform_branch = tree->GetBranch("analog_probe1");
     if (!adc || !timestamp || !user_info_leaf || user_info_leaf->GetLenStatic() != 4
-        || user_info_leaf->GetLeafCount() || !user_info_branch || !waveform_branch) {
-        throw std::runtime_error("Expected energy, timestamp_ns, user_info[4] and analog_probe1");
+        || user_info_leaf->GetLeafCount() || !user_info_branch) {
+        throw std::runtime_error("Expected energy, timestamp_ns and user_info[4]");
     }
 
     std::set<int> module_numbers;
@@ -252,13 +253,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
 
     tree->SetBranchStatus(adc->GetBranch()->GetName(), true);
     tree->SetBranchStatus("user_info", true);
-    tree->SetBranchStatus("analog_probe1", true);
+    InputWaveform waveform(*tree);
     ULong64_t user_info[4]{};
-    std::vector<Short_t> waveform;
-    auto* input_waveform = &waveform;
-    if (tree->SetBranchAddress("user_info", user_info) < 0
-        || tree->SetBranchAddress("analog_probe1", &input_waveform) < 0) {
-        throw std::runtime_error("Cannot bind user_info or analog_probe1");
+    if (tree->SetBranchAddress("user_info", user_info) < 0) {
+        throw std::runtime_error("Cannot bind user_info");
     }
 
     int trigger_index = -1;
@@ -302,8 +300,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
             const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::BGO;
             if (adc->GetBranch()->GetEntry(raw.entry) <= 0
-                || (!is_scintillator && (user_info_branch->GetEntry(raw.entry) <= 0
-                                 || waveform_branch->GetEntry(raw.entry) <= 0))) {
+                || (!is_scintillator && user_info_branch->GetEntry(raw.entry) <= 0)) {
                 throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
             }
             const auto adc_value = static_cast<UShort_t>(adc->GetValue());
@@ -314,7 +311,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             }
             switch (detector_type) {
             case DetectorType::Silicon:
-                silicon_analysis.analyze(address, raw, adc_value, user_info, *input_waveform);
+                silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
                 break;
             case DetectorType::LaBr:
                 labr_analysis.analyze(address.detector_seg, raw.module, raw.channel,
@@ -322,7 +319,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 break;
             case DetectorType::ReferenceSignal:
                 reference_analysis.analyze(raw.module, raw.channel, raw.timestamp_ns,
-                                           raw.corrected_ns, *input_waveform);
+                                           raw.corrected_ns, waveform.read(raw.entry));
                 break;
             case DetectorType::BGO:
                 bgo_analysis.analyze(address.detector_seg, raw.module, raw.channel,
@@ -330,7 +327,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 break;
             case DetectorType::Unclassified:
             default:
-                silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, *input_waveform);
+                silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, waveform.read(raw.entry));
                 break;
             }
         }

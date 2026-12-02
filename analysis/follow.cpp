@@ -1,6 +1,7 @@
 #include "inc/analyzer.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/online_monitor.hpp"
+#include "inc/input_waveform.hpp"
 #include "event_trigger.hpp"
 #include "reference_signal.hpp"
 
@@ -13,7 +14,8 @@
 #include <deque>
 #include <filesystem>
 #include <limits>
-#include <queue>
+#include <algorithm>
+#include <optional>
 #include <regex>
 #include <tuple>
 
@@ -55,6 +57,7 @@ struct Signal {
     DetectorAddress address;
     UShort_t adc;
     ULong64_t amax;
+    std::vector<short> waveform;
 };
 
 struct Later {
@@ -121,7 +124,9 @@ public:
         bind("module", &module, 1);
         bind("channel", &channel, 1);
         bind("timestamp_ns", &ts, 1);
+        std::optional<InputWaveform> waveform;
         if (!alignment) {
+            waveform.emplace(*tree);
             bind("energy", &adc, 1);
             bind("user_info", info, 4);
         }
@@ -158,9 +163,12 @@ public:
                 if (type == DetectorType::BGO) corrected -= bgo_minus_labr_offset_ns;
                 if (type == DetectorType::ReferenceSignal) corrected -= reference_time_advance_ns;
             }
-            Signal signal{{signal_count++, module, channel, ts, corrected, trigger}, detector, adc, info[0]};
+            Signal signal{{signal_count++, module, channel, ts, corrected, trigger}, detector, adc, info[0], {}};
+            if (type == DetectorType::Silicon || type == DetectorType::ReferenceSignal) {
+                signal.waveform = waveform->read(row);
+            }
             if (build) {
-                enqueue(signal);
+                enqueue(std::move(signal));
             } else {
                 clear_event();
                 analyze(signal);
@@ -219,7 +227,7 @@ private:
         const ULong64_t info[4]{signal.amax, 0, 0, 0};
         switch (static_cast<DetectorType>(signal.address.detector_type)) {
         case DetectorType::Silicon:
-            silicon.analyze(signal.address, h, signal.adc, info, {});
+            silicon.analyze(signal.address, h, signal.adc, info, signal.waveform);
             break;
         case DetectorType::LaBr:
             labr.analyze(signal.address.detector_seg, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
@@ -228,28 +236,30 @@ private:
             bgo.analyze(signal.address.detector_seg, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
             break;
         case DetectorType::ReferenceSignal:
-            reference.analyze(h.module, h.channel, h.timestamp_ns, h.corrected_ns, {});
+            reference.analyze(h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.waveform);
             break;
         default:
             break;
         }
     }
 
-    void enqueue(const Signal& signal)
+    void enqueue(Signal signal)
     {
         if (signal.time.corrected_ns < last_emitted) {
             throw std::runtime_error("Wave timestamp arrived outside follow_reorder_ns at entry "
                                      + std::to_string(signal.time.entry));
         }
         newest = std::max(newest, signal.time.corrected_ns);
-        queue.push(signal);
-        while (!queue.empty() && newest - queue.top().time.corrected_ns > follow_reorder_ns) pop_next();
+        queue.push_back(std::move(signal));
+        std::push_heap(queue.begin(), queue.end(), Later{});
+        while (!queue.empty() && newest - queue.front().time.corrected_ns > follow_reorder_ns) pop_next();
     }
 
     void pop_next()
     {
-        const Signal signal = queue.top();
-        queue.pop();
+        std::pop_heap(queue.begin(), queue.end(), Later{});
+        Signal signal = std::move(queue.back());
+        queue.pop_back();
         last_emitted = signal.time.corrected_ns;
         if (anchored && last_emitted - anchor > event_trigger.after_ns) emit_event();
         if (!anchored) {
@@ -261,7 +271,7 @@ private:
                 anchored = true;
             }
         }
-        pending.push_back(signal);
+        pending.push_back(std::move(signal));
     }
 
     void emit_event()
@@ -273,7 +283,9 @@ private:
             times.push_back(signal.time);
         }
         labr.match_bgo(bgo);
-        reference.finalize_event(true);
+        if (reference.finalize_event(true)) {
+            silicon.fill_time_resolution(reference);
+        }
         builder->record_coincidence(event_count++, anchor, times, silicon.size(), labr.size(), bgo.size());
         pending.clear();
         anchored = false;
@@ -289,7 +301,7 @@ private:
     std::map<int, int> ref_channels;
     ModuleBuffers sample;
     Long64_t alignment_rows = 0, next_attempt = 100000, signal_count = 0;
-    std::priority_queue<Signal, std::vector<Signal>, Later> queue;
+    std::vector<Signal> queue;
     std::deque<Signal> pending;
     std::vector<TimedHit> times;
     double newest = -std::numeric_limits<double>::infinity();

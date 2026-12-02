@@ -1,0 +1,197 @@
+// From the analysis directory:
+//   root -l 'macro/analyze_event.C("rootfile/event0001.root")'
+
+#include <TFile.h>
+#include <TInterpreter.h>
+#include <TLeaf.h>
+#include <TTree.h>
+
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+void analyze_event(const char* path = "rootfile/event0001.root")
+{
+    // To read an optional branch, uncomment its declaration and its binding lines below.
+    // Event trigger.
+    // Int_t trigger_index = 0;
+
+    // Silicon.
+    Int_t event_size_si = 0;
+    // std::vector<int> module_si;
+    // std::vector<int> channel_si;
+    std::vector<int> seg_si;
+    std::vector<int> ch_si;
+    // std::vector<double> ts_ns_si;
+    // std::vector<double> ts_corr_ns_si;
+    // std::vector<double> timing_ns_si;
+    // std::vector<UShort_t> adc_hard;
+    // std::vector<double> adc_fir;
+    std::vector<double> energy_hard;
+    // std::vector<std::vector<ULong64_t>> amax_hard;
+    // std::vector<double> amax;
+    // std::vector<std::vector<Short_t>> waveform;
+
+    // LaBr.
+    // Int_t event_size_labr = 0;
+    // std::vector<int> module_labr;
+    // std::vector<int> channel_labr;
+    // std::vector<int> id_labr;
+    // std::vector<double> ts_ns_labr;
+    // std::vector<double> ts_corr_ns_labr;
+    // std::vector<UShort_t> adc_labr;
+    // std::vector<double> energy_labr;
+    // std::vector<bool> bgo_coin_labr;
+
+    // BGO.
+    // Int_t event_size_bgo = 0;
+    // std::vector<int> module_bgo;
+    // std::vector<int> channel_bgo;
+    // std::vector<int> id_bgo;
+    // std::vector<double> ts_ns_bgo;
+    // std::vector<double> ts_corr_ns_bgo;
+    // std::vector<UShort_t> adc_bgo;
+    // std::vector<double> energy_bgo;
+
+    // Reference signals.
+    // Bool_t ref_all1 = false;
+    // std::unique_ptr<Bool_t[]> duplicate_ref;
+    // std::unique_ptr<Double_t[]> ts_ns_ref;
+    // std::unique_ptr<Double_t[]> ts_corr_ns_ref;
+    // std::unique_ptr<Double_t[]> timing_ns_ref;
+    // std::vector<std::vector<Short_t>> waveform_ref;
+
+    TFile input(path, "READ");
+    if (input.IsZombie()) {
+        throw std::runtime_error(std::string("Cannot open ") + path);
+    }
+    auto* tree = input.Get<TTree>("tree");
+    if (!tree) {
+        throw std::runtime_error(std::string("Missing tree in ") + path);
+    }
+
+    // Only the enabled branches are read by GetEntry.
+    tree->SetBranchStatus("*", false);
+    auto bind = [&](const char* name, auto* address) {
+        tree->SetBranchStatus(name, true);
+        if (tree->SetBranchAddress(name, address) < 0) {
+            throw std::runtime_error(std::string("Cannot read branch ") + name);
+        }
+    };
+    // Fixed-size reference arrays use the board count recorded in this file.
+    auto board_count = [&](const char* name) {
+        auto* leaf = tree->GetLeaf(name);
+        if (!leaf || leaf->GetLenStatic() <= 0) {
+            throw std::runtime_error(std::string("Missing reference array ") + name);
+        }
+        return leaf->GetLenStatic();
+    };
+
+    // Uncomment when reading waveform, waveform_ref or amax_hard in standalone ROOT.
+    // gInterpreter->GenerateDictionary("vector<vector<short>>;vector<vector<unsigned long long>>", "vector");
+
+    // Event trigger.
+    // bind("trigger_index", &trigger_index);
+
+    // Silicon.
+    bind("event_size_si", &event_size_si);
+    // auto* module_si_ptr = &module_si;
+    // bind("module_si", &module_si_ptr);
+    // auto* channel_si_ptr = &channel_si;
+    // bind("channel_si", &channel_si_ptr);
+    auto* seg_si_ptr = &seg_si;
+    bind("seg_si", &seg_si_ptr);
+    auto* ch_si_ptr = &ch_si;
+    bind("ch_si", &ch_si_ptr);
+    // auto* ts_ns_si_ptr = &ts_ns_si;
+    // bind("ts_ns_si", &ts_ns_si_ptr);
+    // auto* ts_corr_ns_si_ptr = &ts_corr_ns_si;
+    // bind("ts_corr_ns_si", &ts_corr_ns_si_ptr);
+    // auto* timing_ns_si_ptr = &timing_ns_si;
+    // bind("timing_ns_si", &timing_ns_si_ptr);
+    // auto* adc_hard_ptr = &adc_hard;
+    // bind("adc_hard", &adc_hard_ptr);
+    // auto* adc_fir_ptr = &adc_fir;
+    // bind("adc_fir", &adc_fir_ptr);
+    auto* energy_hard_ptr = &energy_hard;
+    bind("energy_hard", &energy_hard_ptr);
+    // auto* amax_hard_ptr = &amax_hard;
+    // bind("amax_hard", &amax_hard_ptr);
+    // auto* amax_ptr = &amax;
+    // bind("amax", &amax_ptr);
+    // auto* waveform_ptr = &waveform;
+    // bind("waveform", &waveform_ptr);
+
+    // LaBr.
+    // bind("event_size_labr", &event_size_labr);
+    // auto* module_labr_ptr = &module_labr;
+    // bind("module_labr", &module_labr_ptr);
+    // auto* channel_labr_ptr = &channel_labr;
+    // bind("channel_labr", &channel_labr_ptr);
+    // auto* id_labr_ptr = &id_labr;
+    // bind("id_labr", &id_labr_ptr);
+    // auto* ts_ns_labr_ptr = &ts_ns_labr;
+    // bind("ts_ns_labr", &ts_ns_labr_ptr);
+    // auto* ts_corr_ns_labr_ptr = &ts_corr_ns_labr;
+    // bind("ts_corr_ns_labr", &ts_corr_ns_labr_ptr);
+    // auto* adc_labr_ptr = &adc_labr;
+    // bind("adc_labr", &adc_labr_ptr);
+    // auto* energy_labr_ptr = &energy_labr;
+    // bind("energy_labr", &energy_labr_ptr);
+    // auto* bgo_coin_labr_ptr = &bgo_coin_labr;
+    // bind("bgo_coin_labr", &bgo_coin_labr_ptr);
+
+    // BGO.
+    // bind("event_size_bgo", &event_size_bgo);
+    // auto* module_bgo_ptr = &module_bgo;
+    // bind("module_bgo", &module_bgo_ptr);
+    // auto* channel_bgo_ptr = &channel_bgo;
+    // bind("channel_bgo", &channel_bgo_ptr);
+    // auto* id_bgo_ptr = &id_bgo;
+    // bind("id_bgo", &id_bgo_ptr);
+    // auto* ts_ns_bgo_ptr = &ts_ns_bgo;
+    // bind("ts_ns_bgo", &ts_ns_bgo_ptr);
+    // auto* ts_corr_ns_bgo_ptr = &ts_corr_ns_bgo;
+    // bind("ts_corr_ns_bgo", &ts_corr_ns_bgo_ptr);
+    // auto* adc_bgo_ptr = &adc_bgo;
+    // bind("adc_bgo", &adc_bgo_ptr);
+    // auto* energy_bgo_ptr = &energy_bgo;
+    // bind("energy_bgo", &energy_bgo_ptr);
+
+    // Reference signals.
+    // bind("ref_all1", &ref_all1);
+    // duplicate_ref = std::make_unique<Bool_t[]>(board_count("duplicate_ref"));
+    // bind("duplicate_ref", duplicate_ref.get());
+    // ts_ns_ref = std::make_unique<Double_t[]>(board_count("ts_ns_ref"));
+    // bind("ts_ns_ref", ts_ns_ref.get());
+    // ts_corr_ns_ref = std::make_unique<Double_t[]>(board_count("ts_corr_ns_ref"));
+    // bind("ts_corr_ns_ref", ts_corr_ns_ref.get());
+    // timing_ns_ref = std::make_unique<Double_t[]>(board_count("timing_ns_ref"));
+    // bind("timing_ns_ref", timing_ns_ref.get());
+    // auto* waveform_ref_ptr = &waveform_ref;
+    // bind("waveform_ref", &waveform_ref_ptr);
+
+    // Book histograms here.
+
+    const Long64_t entries = tree->GetEntries();
+    for (Long64_t entry = 0; entry < entries; ++entry) {
+        if (tree->GetEntry(entry) <= 0) {
+            throw std::runtime_error("Cannot read entry " + std::to_string(entry));
+        }
+
+        // Write event-level analysis here. One entry is one built event.
+
+        for (Int_t hit = 0; hit < event_size_si; ++hit) {
+            // Write silicon hit analysis here, for example:
+            // if (seg_si.at(hit) == 1 && ch_si.at(hit) == 0)
+            //     spectrum.Fill(energy_hard.at(hit));
+        }
+    }
+
+    tree->ResetBranchAddresses();
+
+    // Draw or save histograms here.
+    std::cout << "Processed " << entries << " events from " << path << '\n';
+}

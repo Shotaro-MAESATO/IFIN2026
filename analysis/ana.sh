@@ -9,15 +9,16 @@
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s [run_num] [-b] [--verbose 0|1]\n' "$0" >&2
+    printf 'Usage: %s run_num [-b] [--verbose 0|1]\n' "$0" >&2
     exit 1
 }
 
-run_number=0020
-if [[ $# -gt 0 && "$1" != -* ]]; then
-    run_number="$1"
-    shift
+if [[ $# -eq 0 || "${1-}" == -* ]]; then
+    printf 'Error: run number is required.\n' >&2
+    usage
 fi
+run_number="$1"
+shift
 if [[ "$run_number" =~ ^run([0-9]{4})\.root$ ]]; then
     run_number="${BASH_REMATCH[1]}"
 fi
