@@ -160,7 +160,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
 
     std::set<int> module_numbers;
     const auto lut = ana::load_all_module_luts(lut_path, &module_numbers);
-    ana::SiliconAnalysis silicon_analysis("calib/silicon/param/calib_param.txt");
+    ana::SiliconAnalysis silicon_analysis("calib/silicon/param/run0079/calib_param.txt");
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis(module_numbers, lut);
     constexpr int scintillator_detector_count = 25;

@@ -43,7 +43,7 @@ class FollowRun {
 public:
     FollowRun(const DetectorLut& lut, const std::set<int>& modules, bool build, int port,
               const std::string& address)
-        : lut(lut), build(build), silicon("calib/silicon/param/calib_param.txt"),
+        : lut(lut), build(build), silicon("calib/silicon/param/run0079/calib_param.txt"),
           reference(modules, lut), labr("LaBr", "labr", detector_ids(), build),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
     {

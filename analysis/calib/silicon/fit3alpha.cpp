@@ -42,9 +42,14 @@ void fit3alpha(const char* inputFile = "",
     const auto macroDirectory = fs::absolute(__FILE__).parent_path();
     const auto analysisDirectory = macroDirectory.parent_path().parent_path();
     const auto logDirectory = macroDirectory / "log";
-    const auto paramDirectory = macroDirectory / "param";
     const fs::path inputPath = *inputFile ? fs::path(inputFile)
         : analysisDirectory / "rootfile" / "run0017.root";
+    // Store calibration tables under the source run, for both runNNNN and eventNNNN.
+    std::string runName = inputPath.stem().string();
+    if (runName.rfind("event", 0) == 0) {
+        runName.replace(0, 5, "run");
+    }
+    const auto paramDirectory = macroDirectory / "param" / runName;
     const std::string outputStem = inputPath.stem().string() + "_fit3alpha";
     const fs::path outputPath = *outputFile ? fs::path(outputFile)
         : logDirectory / (outputStem + ".root");

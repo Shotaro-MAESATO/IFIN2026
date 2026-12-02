@@ -19,10 +19,10 @@ inline const EventTriggerConfig event_trigger{
         // Use -1 to match any segment, channel, or module in the corresponding field.
 
         // Silicon Ohmic, segment 5, on module 0.
-        // {{0, 5, -1}, -1},
+        {{0, 5, -1}, -1},
 
         // LaBr on any module, segment, or channel.
-        {{1, -1, -1}, -1},
+        // {{1, -1, -1}, -1},
     },
 };
 
