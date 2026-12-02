@@ -1,3 +1,4 @@
+#include "inc/histogram_directory.hpp"
 #include "inc/scintillator_analysis.hpp"
 
 #include <TDirectory.h>
@@ -167,10 +168,7 @@ int ScintillatorAnalysis::size() const
 void ScintillatorAnalysis::write(TDirectory& output) const
 {
     state->visit([&](const std::string& path, TH1I& histogram) {
-        auto* directory = output.GetDirectory(path.c_str());
-        if (!directory) {
-            directory = output.mkdir(path.c_str());
-        }
+        auto* directory = &ana::histogram_directory(output, path);
         if (!directory || directory->WriteTObject(&histogram) <= 0) {
             throw std::runtime_error("Cannot write scintillator spectrum in " + path);
         }

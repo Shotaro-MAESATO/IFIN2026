@@ -1,3 +1,4 @@
+#include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/TWaveformAnalysis.hpp"
@@ -468,7 +469,7 @@ void SiliconAnalysis::write(TDirectory& output) const
     state->visit_histograms([&](const char* path, TH1& histogram) {
         auto [entry, inserted] = directories.try_emplace(path);
         if (inserted) {
-            entry->second = output.mkdir(path, "", true);
+            entry->second = &ana::histogram_directory(output, path);
         }
         auto* directory = entry->second;
         if (!directory || directory->WriteTObject(&histogram) <= 0) {

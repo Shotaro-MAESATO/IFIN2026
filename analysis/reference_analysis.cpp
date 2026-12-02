@@ -1,3 +1,4 @@
+#include "inc/histogram_directory.hpp"
 #include "inc/reference_analysis.hpp"
 #include "inc/detector_type.hpp"
 #include "reference_signal.hpp"
@@ -274,10 +275,7 @@ void ReferenceAnalysis::register_histograms(THttpServer& server) const
 
 void ReferenceAnalysis::write_histograms(TDirectory& output) const
 {
-    auto* directory = output.mkdir("reference/timing_cfd", "", true);
-    if (!directory) {
-        throw std::runtime_error("Cannot create reference/timing_cfd directory");
-    }
+    auto* directory = &ana::histogram_directory(output, "reference/timing_cfd");
     if (directory->GetMotherDir()->WriteTObject(state->event_status.get()) <= 0) {
         throw std::runtime_error("Cannot write reference event status histogram");
     }
