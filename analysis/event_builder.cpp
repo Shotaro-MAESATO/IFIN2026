@@ -1,3 +1,4 @@
+#include "event_trigger.hpp"
 #include "inc/event_builder.hpp"
 
 #include <TH1D.h>
@@ -23,6 +24,17 @@ struct ModuleTiming {
 
 std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t scan_entries, int reference_module)
 {
+    if (!apply_module_time_offsets) {
+        std::map<int, ModuleTiming> timing;
+        for (auto& [module, hits] : buffers) {
+            timing.try_emplace(module);
+            for (auto& hit : hits) {
+                hit.corrected_ns = hit.timestamp_ns;
+            }
+        }
+        std::cerr << "Inter-module timestamp alignment disabled; using zero offsets\n";
+        return timing;
+    }
     constexpr double search_ns = 8000.0;
     constexpr double peak_half_width_ns = 20.0;
     constexpr int bins = 4000;

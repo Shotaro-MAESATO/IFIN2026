@@ -236,7 +236,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         }
     }
     input_progress.update(entry_count);
-    if (build_events) {
+    if (build_events && apply_module_time_offsets) {
         std::cerr << "Aligning module timestamps\n";
         if (monitor) {
             monitor->update("Aligning timestamps", entry_count, entry_count, true);
@@ -380,6 +380,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             }
         });
         const double window_ns = event_trigger.before_ns + event_trigger.after_ns;
+        const TParameter<int> alignment_enabled("apply_module_time_offsets", apply_module_time_offsets);
+        if (output.WriteTObject(&alignment_enabled) <= 0) {
+            throw std::runtime_error("Cannot write timestamp alignment setting");
+        }
         const TParameter<double> window("coincidence_window_ns", window_ns);
         const TParameter<double> before("trigger_before_ns", event_trigger.before_ns);
         const TParameter<double> after("trigger_after_ns", event_trigger.after_ns);

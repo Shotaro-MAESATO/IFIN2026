@@ -56,7 +56,15 @@ public:
                     ref_channels[key.first] = key.second;
                 }
             }
-            if (!ref_channels.count(reference_module)) {
+            if (!apply_module_time_offsets) {
+                ModuleBuffers unaligned_modules;
+                for (int module : modules) {
+                    unaligned_modules.try_emplace(module);
+                }
+                builder = std::make_unique<EventBuilder>(unaligned_modules, event_trigger, reference_module);
+                monitor.register_event_build_histograms(*builder);
+                monitor.show_coincidence_panels(builder->histogram_directory());
+            } else if (!ref_channels.count(reference_module)) {
                 throw std::runtime_error("Follow alignment requires a reference signal for manifest-first module " + std::to_string(reference_module));
             }
         }
