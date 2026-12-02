@@ -6,8 +6,7 @@ namespace ana {
 
 // Estimate and apply inter-module offsets. False enables temporary unaligned building.
 // Reference advance and BGO time corrections still apply independently.
-inline constexpr bool apply_module_time_offsets = false;
-
+inline constexpr bool apply_module_time_offsets = true;
 
 // Measured BGO minus LaBr time after module alignment, in ns.
 // Subtract this offset from BGO timestamps before sorting and building events.
