@@ -212,7 +212,7 @@ struct CoincidenceHistograms {
               std::nextafter(trigger.after_ns, std::numeric_limits<double>::infinity())),
           silicon_multiplicity("multi", "Silicon strip multiplicity;Silicon signals per event;Events",
                        max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
-          labr_multiplicity("labr_multi", "LaBr multiplicity;LaBr signals per event;Events",
+          labr_multiplicity("labr_multi", "ROSPHERE multiplicity;ROSPHERE signals per event;Events",
                             max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
           bgo_multiplicity("bgo_multi", "BGO multiplicity;BGO signals per event;Events",
                            max_multiplicity + 1, -0.5, max_multiplicity + 0.5),
@@ -241,7 +241,7 @@ struct CoincidenceHistograms {
         visitor(directory_name.c_str(), module_offsets);
         visitor(directory_name.c_str(), trigger_time_vs_event);
         visitor("silicon/hit", silicon_multiplicity);
-        visitor("LaBr", labr_multiplicity);
+        visitor("ROSPHERE", labr_multiplicity);
         visitor("BGO", bgo_multiplicity);
         for (const auto& [module, result] : timing) {
             if (result.before) {

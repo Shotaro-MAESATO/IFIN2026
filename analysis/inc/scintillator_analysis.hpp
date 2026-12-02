@@ -15,7 +15,7 @@ namespace ana {
 class ScintillatorAnalysis {
 public:
     ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids,
-                         bool save_bgo_coincidence = false);
+                         bool save_bgo_coincidence = false, const std::string& calibration_path = "");
     ~ScintillatorAnalysis();
 
     void add_branches(TTree& tree);

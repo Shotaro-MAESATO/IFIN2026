@@ -69,7 +69,7 @@ public:
         server.SetItemField("/", "_drawopt", "[hist,colz text,colz l,colz l]");
         if (follow && !build_events) {
             server.SetItemField("/", "_drawitem",
-                "[Objects/LaBr/A/adc/labr_adc_0,Objects/BGO/A/adc/bgo_adc_0,"
+                "[Objects/ROSPHERE/A/adc/labr_adc_A1,Objects/BGO/A/adc/bgo_adc_A1,"
                 "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction]");
         }
         monitor_interrupted = 0;

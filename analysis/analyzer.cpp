@@ -169,7 +169,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     for (int id = 0; id < scintillator_detector_count; ++id) {
         scintillator_ids.insert(id);
     }
-    ScintillatorAnalysis labr_analysis("LaBr", "labr", scintillator_ids, build_events);
+    ScintillatorAnalysis labr_analysis("ROSPHERE", "labr", scintillator_ids, build_events,
+        "calib/labr/param/run0067_run0076/calib_param.txt");
     ScintillatorAnalysis bgo_analysis("BGO", "bgo", scintillator_ids);
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {

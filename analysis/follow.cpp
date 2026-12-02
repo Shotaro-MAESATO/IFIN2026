@@ -44,7 +44,8 @@ public:
     FollowRun(const DetectorLut& lut, const std::set<int>& modules, bool build, int port,
               const std::string& address, int reference_module)
         : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt"),
-          reference(modules, lut), labr("LaBr", "labr", detector_ids(), build),
+          reference(modules, lut), labr("ROSPHERE", "labr", detector_ids(), build,
+              "calib/labr/param/run0067_run0076/calib_param.txt"),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
     {
         if (build) {

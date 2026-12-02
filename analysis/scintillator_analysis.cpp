@@ -7,6 +7,10 @@
 #include <TTree.h>
 
 #include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <set>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -48,6 +52,7 @@ struct ScintillatorAnalysis::State {
     std::vector<double> ts, ts_corr, energy;
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
+    std::map<int, std::pair<double, double>> calibrations;
     std::vector<bool> bgo_coin;
     bool save_bgo_coincidence = false;
 
@@ -68,12 +73,46 @@ struct ScintillatorAnalysis::State {
 
 ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string suffix,
                                            const std::set<int>& detector_ids,
-                                           bool save_bgo_coincidence)
+                                           bool save_bgo_coincidence, const std::string& calibration_path)
     : state(std::make_unique<State>(std::move(directory), std::move(suffix)))
 {
     state->save_bgo_coincidence = save_bgo_coincidence;
+    if (!calibration_path.empty()) {
+        std::ifstream input(calibration_path);
+        if (!input) {
+            throw std::runtime_error("Cannot open calibration table: " + calibration_path);
+        }
+        std::set<int> seen;
+        std::string line;
+        while (std::getline(input, line)) {
+            line = line.substr(0, line.find('#'));
+            std::istringstream row(line);
+            row >> std::ws;
+            if (row.eof() || line.find("id\tseg\tch\tstatus") == 0) continue;
+            int id, segment, channel, status;
+            std::string offset_text, slope_text, extra;
+            if (!(row >> id >> segment >> channel >> status >> offset_text >> slope_text)
+                || (row >> extra) || segment < 0 || segment >= 5 || channel < 1 || channel > 5
+                || id != segment * 5 + channel - 1 || !detector_ids.count(id)
+                || status < 0 || status > 2 || !seen.insert(id).second) {
+                throw std::runtime_error("Invalid calibration row: " + line);
+            }
+            if (status != 0) continue;
+            double offset, slope;
+            std::istringstream coefficients(offset_text + " " + slope_text);
+            if (!(coefficients >> offset >> slope) || (coefficients >> extra)
+                || !std::isfinite(offset) || !std::isfinite(slope) || slope <= 0) {
+                throw std::runtime_error("Invalid calibration coefficients: " + line);
+            }
+            state->calibrations.emplace(id, std::make_pair(offset, slope));
+        }
+        if (input.bad() || state->calibrations.empty()) {
+            throw std::runtime_error("No usable calibration values: " + calibration_path);
+        }
+    }
+
     for (int detector : detector_ids) {
-        const auto number = std::to_string(detector);
+        const auto number = std::string(group_names[detector / 5]) + std::to_string(detector % 5 + 1);
         const auto adc_name = state->suffix + "_adc_" + number;
         const auto energy_name = state->suffix + "_energy_" + number;
         const auto title = state->directory + " " + group_names[detector / 5] + std::to_string(detector % 5 + 1);
@@ -156,7 +195,14 @@ void ScintillatorAnalysis::analyze(int segment, int detector_channel, int module
     state->ts.push_back(ts);
     state->ts_corr.push_back(ts_corr);
     state->adc.push_back(adc);
-    state->energy.push_back(std::numeric_limits<double>::quiet_NaN());
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    const auto calibration = state->calibrations.find(detector);
+    if (calibration != state->calibrations.end()) {
+        const auto& [offset, slope] = calibration->second;
+        energy = offset + slope * adc;
+        spectrum->second.energy->Fill(energy);
+    }
+    state->energy.push_back(energy);
     ++state->size;
     spectrum->second.adc->Fill(adc);
 }
