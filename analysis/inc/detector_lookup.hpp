@@ -66,13 +66,14 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
 }
 
 [[nodiscard]] inline DetectorLut load_all_module_luts(
-    const std::filesystem::path& manifest_path, std::set<int>* module_numbers = nullptr)
+    const std::filesystem::path& manifest_path, std::set<int>* module_numbers = nullptr, int* reference_module = nullptr)
 {
     std::ifstream input(manifest_path);
     if (!input) {
         throw std::runtime_error("Cannot open LUT manifest: " + manifest_path.string());
     }
 
+    if (reference_module) *reference_module = -1;
     DetectorLut lut;
     std::set<int> modules;
     std::string line;
@@ -102,6 +103,9 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
         if (!modules.insert(module_no).second) {
             throw std::runtime_error(location + ": duplicate module");
         }
+
+        // Preserve manifest order when selecting the alignment reference.
+        if (reference_module && *reference_module < 0) *reference_module = module_no;
 
         const auto module_path = manifest_path.parent_path() / filename;
         const auto module_lut = load_module_lut(module_path.string());

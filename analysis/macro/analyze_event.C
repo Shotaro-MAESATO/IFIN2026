@@ -39,6 +39,10 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<int> module_labr;
     // std::vector<int> channel_labr;
     // std::vector<int> id_labr;
+    // Segments: A=0, B=1, C=2, -B=3, -A=4. Channels: 1-5.
+    // Flat ID = segment * 5 + channel - 1.
+    // std::vector<int> seg_labr;
+    // std::vector<int> ch_labr;
     // std::vector<double> ts_ns_labr;
     // std::vector<double> ts_corr_ns_labr;
     // std::vector<UShort_t> adc_labr;
@@ -50,6 +54,10 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<int> module_bgo;
     // std::vector<int> channel_bgo;
     // std::vector<int> id_bgo;
+    // Segments: A=0, B=1, C=2, -B=3, -A=4. Channels: 1-5.
+    // Flat ID = segment * 5 + channel - 1.
+    // std::vector<int> seg_bgo;
+    // std::vector<int> ch_bgo;
     // std::vector<double> ts_ns_bgo;
     // std::vector<double> ts_corr_ns_bgo;
     // std::vector<UShort_t> adc_bgo;
@@ -132,6 +140,10 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("channel_labr", &channel_labr_ptr);
     // auto* id_labr_ptr = &id_labr;
     // bind("id_labr", &id_labr_ptr);
+    // auto* seg_labr_ptr = &seg_labr;
+    // bind("seg_labr", &seg_labr_ptr);
+    // auto* ch_labr_ptr = &ch_labr;
+    // bind("ch_labr", &ch_labr_ptr);
     // auto* ts_ns_labr_ptr = &ts_ns_labr;
     // bind("ts_ns_labr", &ts_ns_labr_ptr);
     // auto* ts_corr_ns_labr_ptr = &ts_corr_ns_labr;
@@ -151,6 +163,10 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("channel_bgo", &channel_bgo_ptr);
     // auto* id_bgo_ptr = &id_bgo;
     // bind("id_bgo", &id_bgo_ptr);
+    // auto* seg_bgo_ptr = &seg_bgo;
+    // bind("seg_bgo", &seg_bgo_ptr);
+    // auto* ch_bgo_ptr = &ch_bgo;
+    // bind("ch_bgo", &ch_bgo_ptr);
     // auto* ts_ns_bgo_ptr = &ts_ns_bgo;
     // bind("ts_ns_bgo", &ts_ns_bgo_ptr);
     // auto* ts_corr_ns_bgo_ptr = &ts_corr_ns_bgo;
@@ -188,6 +204,17 @@ void analyze_event(const char* path = "rootfile/event0001.root")
             // if (seg_si.at(hit) == 1 && ch_si.at(hit) == 0)
             //     spectrum.Fill(energy_hard.at(hit));
         }
+        // Uncomment the corresponding declarations and bindings before using these loops.
+        // for (Int_t hit = 0; hit < event_size_labr; ++hit) {
+        //     if (seg_labr.at(hit) == 0 && ch_labr.at(hit) == 1) {
+        //         spectrum_labr_A1.Fill(adc_labr.at(hit));
+        //     }
+        // }
+        // for (Int_t hit = 0; hit < event_size_bgo; ++hit) {
+        //     if (seg_bgo.at(hit) == 0 && ch_bgo.at(hit) == 1) {
+        //         spectrum_bgo_A1.Fill(adc_bgo.at(hit));
+        //     }
+        // }
     }
 
     tree->ResetBranchAddresses();

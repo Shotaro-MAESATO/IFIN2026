@@ -42,8 +42,8 @@ struct Later {
 class FollowRun {
 public:
     FollowRun(const DetectorLut& lut, const std::set<int>& modules, bool build, int port,
-              const std::string& address)
-        : lut(lut), build(build), silicon("calib/silicon/param/run0079/calib_param.txt"),
+              const std::string& address, int reference_module)
+        : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt"),
           reference(modules, lut), labr("LaBr", "labr", detector_ids(), build),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
     {
@@ -55,8 +55,8 @@ public:
                     ref_channels[key.first] = key.second;
                 }
             }
-            if (!ref_channels.count(0)) {
-                throw std::runtime_error("Follow alignment requires a module 0 reference in the LUT");
+            if (!ref_channels.count(reference_module)) {
+                throw std::runtime_error("Follow alignment requires a reference signal for manifest-first module " + std::to_string(reference_module));
             }
         }
     }
@@ -173,7 +173,7 @@ private:
             }
         }
         try {
-            builder = std::make_unique<EventBuilder>(sample, event_trigger);
+            builder = std::make_unique<EventBuilder>(sample, event_trigger, reference_module);
         } catch (const std::runtime_error& error) {
             std::cerr << "Waiting for more reference signals: " << error.what() << '\n';
             return false;
@@ -264,6 +264,7 @@ private:
 
     const DetectorLut& lut;
     bool build;
+    int reference_module;
     SiliconAnalysis silicon;
     ReferenceAnalysis reference;
     ScintillatorAnalysis labr, bgo;
@@ -289,10 +290,11 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
     if (!fs::is_directory(directory)) throw std::runtime_error("Missing wave directory: " + directory);
     gEnv->SetValue("TFile.Recover", 0);
     std::set<int> modules;
-    auto lut = load_all_module_luts("lut/modules.txt", &modules);
+    int reference_module = -1;
+    auto lut = load_all_module_luts("lut/modules.txt", &modules, &reference_module);
     int run = -1;
     while (true) {
-        FollowRun analysis(lut, modules, build_events, port, address);
+        FollowRun analysis(lut, modules, build_events, port, address, reference_module);
         int split = 0;
         while (!monitor_interrupted) {
             auto files = find_splits(directory);

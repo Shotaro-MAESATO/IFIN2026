@@ -21,9 +21,8 @@ struct ModuleTiming {
     std::unique_ptr<TH1D> after;
 };
 
-std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t scan_entries)
+std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t scan_entries, int reference_module)
 {
-    constexpr int reference_module = 0;
     constexpr double search_ns = 8000.0;
     constexpr double peak_half_width_ns = 20.0;
     constexpr int bins = 4000;
@@ -32,7 +31,7 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         return {};
     }
     if (reference_buffer == buffers.end()) {
-        throw std::runtime_error("Module 0 has no mapped hits for timestamp alignment");
+        throw std::runtime_error("Reference module " + std::to_string(reference_module) + " has no mapped hits for timestamp alignment");
     }
 
     std::vector<std::pair<Long64_t, double>> reference;
@@ -42,7 +41,7 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         }
     }
     if (reference.empty()) {
-        throw std::runtime_error("No hits on the selected reference channel for module 0");
+        throw std::runtime_error("No hits on the selected reference channel for module " + std::to_string(reference_module));
     }
 
     std::map<int, ModuleTiming> timing;
@@ -55,10 +54,10 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
         const auto suffix = std::to_string(module);
         auto& result = timing[module];
         result.before = std::make_unique<TH1D>(("time_diff_module" + suffix + "_before").c_str(),
-            "Module 0 minus module timestamp before alignment;Time difference [ns];Pairs",
+            ("Module " + std::to_string(reference_module) + " minus module timestamp before alignment;Time difference [ns];Pairs").c_str(),
             bins, -search_ns - 2.0, search_ns - 2.0);
         result.after = std::make_unique<TH1D>(("time_diff_module" + suffix + "_after").c_str(),
-            "Module 0 minus module timestamp after alignment;Time difference [ns];Pairs",
+            ("Module " + std::to_string(reference_module) + " minus module timestamp after alignment;Time difference [ns];Pairs").c_str(),
             bins, -search_ns - 2.0, search_ns - 2.0);
         result.before->SetDirectory(nullptr);
         result.after->SetDirectory(nullptr);
@@ -123,7 +122,7 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
             }
             if (sample_entries == max_entries) {
                 throw std::runtime_error("No clear reference timestamp peak for module " + suffix
-                                         + " relative to module 0 after scanning "
+                                         + " relative to module " + std::to_string(reference_module) + " after scanning "
                                          + std::to_string(sample_entries) + " input entries");
             }
             sample_entries += std::min(sample_entries, max_entries - sample_entries);
@@ -290,11 +289,11 @@ void EventTriggerConfig::validate() const
 }
 
 EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
-                           const EventTriggerConfig& trigger, double reference_shift_ns, double bgo_offset_ns)
+                           const EventTriggerConfig& trigger, double reference_shift_ns, double bgo_offset_ns, int reference_module)
     : state(std::make_unique<State>())
 {
     trigger.validate();
-    state->timing = synchronize_modules(buffers, alignment_entries);
+    state->timing = synchronize_modules(buffers, alignment_entries, reference_module);
     for (const auto& [module, result] : state->timing) {
         std::cout << "Module " << module << " timestamp offset: " << result.offset_ns << " ns\n";
     }
@@ -332,11 +331,11 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         window_ns, state->event_ends.size(), max_multiplicity, state->timing, trigger);
 }
 
-EventBuilder::EventBuilder(ModuleBuffers reference_sample, const EventTriggerConfig& trigger)
+EventBuilder::EventBuilder(ModuleBuffers reference_sample, const EventTriggerConfig& trigger, int reference_module)
     : state(std::make_unique<State>())
 {
     trigger.validate();
-    state->timing = synchronize_modules(reference_sample, 100000);
+    state->timing = synchronize_modules(reference_sample, 100000, reference_module);
     state->histograms = std::make_unique<CoincidenceHistograms>(
         trigger.before_ns + trigger.after_ns, 100000, 32, state->timing, trigger);
     state->histograms->trigger_time_vs_event.SetCanExtend(TH1::kXaxis);

@@ -159,7 +159,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     }
 
     std::set<int> module_numbers;
-    const auto lut = ana::load_all_module_luts(lut_path, &module_numbers);
+    int reference_module = -1;
+    const auto lut = ana::load_all_module_luts(lut_path, &module_numbers, &reference_module);
     ana::SiliconAnalysis silicon_analysis("calib/silicon/param/run0079/calib_param.txt");
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis(module_numbers, lut);
@@ -243,7 +244,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     if (build_events) {
         event_builder = std::make_unique<EventBuilder>(
             std::move(buffers), alignment_entries, event_trigger,
-            -reference_time_advance_ns, bgo_minus_labr_offset_ns);
+            -reference_time_advance_ns, bgo_minus_labr_offset_ns, reference_module);
         if (monitor) {
             monitor->register_event_build_histograms(*event_builder);
             monitor->show_coincidence_panels(event_builder->histogram_directory());
