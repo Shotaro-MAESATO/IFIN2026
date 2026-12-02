@@ -21,7 +21,7 @@
 
 namespace ana {
 
-constexpr const char* online_analysis_directory = "analysis";
+constexpr const char* online_analysis_directory = "/Objects/analysis";
 
 inline std::string online_event_build_directory(const std::string& coin_directory)
 {
@@ -53,7 +53,7 @@ public:
             throw std::runtime_error("Cannot start HTTP server on port " + std::to_string(port));
         }
         server.SetTimer(0);
-        server.Register(online_analysis_directory, &status);
+        server.CreateItem(online_analysis_directory, "Analysis histograms");
         if (!build_events) {
             register_detector_histograms();
         }
@@ -93,8 +93,6 @@ public:
         if (!force && now < next_update) {
             return;
         }
-        status.SetTitle((std::string(phase) + ": " + std::to_string(processed) + "/"
-                         + std::to_string(total)).c_str());
         service_requests();
         next_update = now + std::chrono::milliseconds(100);
     }
@@ -135,7 +133,6 @@ public:
 
     void wait_for_interrupt(Long64_t processed)
     {
-        status.SetTitle(("Complete: " + std::to_string(processed) + " signals").c_str());
         std::cerr << "Analysis complete. Monitor remains available until Ctrl-C.\n";
         while (!monitor_interrupted) {
             service_requests();
@@ -192,7 +189,6 @@ private:
     ana::ReferenceAnalysis& reference;
     ana::ScintillatorAnalysis& labr;
     ana::ScintillatorAnalysis& bgo;
-    TNamed status{"status", "Starting"};
     TNamed reset_request{"reset_request", ""};
     THttpServer server;
     std::string url;

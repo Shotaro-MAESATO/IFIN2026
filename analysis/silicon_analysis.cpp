@@ -1,3 +1,4 @@
+#include "inc/carbon12_analysis.hpp"
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/silicon_hists.hpp"
@@ -238,6 +239,7 @@ struct SiliconOutput {
 
 struct SiliconAnalysis::State {
     SiliconOutput output;
+    Carbon12Analysis carbon12_analysis;
     SiliconCalibrations calibrations;
     art::WaveformAnalyzer waveform_analyzer;
     SiliconHistograms hits;
@@ -250,6 +252,7 @@ struct SiliconAnalysis::State {
     template <typename Visitor>
     void visit_histograms(Visitor visit)
     {
+        carbon12_analysis.visit_histograms(visit);
         visit("silicon/hit", hits.hitmap);
         visit("silicon/hit", hits.hitmap_seg);
         visit("silicon/hit", *hits.ohmic);
@@ -431,6 +434,9 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
         }
     }
 
+    carbon12_analysis.fill(hit.seg, hit.channel, energy, hit.amax,
+                           static_cast<double>(amax_hard), !waveform.empty());
+
     const int detector_channel = (hit.seg - 1) * channels_per_segment + hit.channel;
     hits.hitmap.Fill(detector_channel);
     hits.hitmap_seg.Fill(hit.seg);
@@ -489,7 +495,8 @@ void SiliconAnalysis::register_histograms(THttpServer& server) const
 void SiliconAnalysis::reset_histograms()
 {
     state->visit_histograms([](const char*, TH1& histogram) {
-        histogram.Reset();
+        // Preserve theory curves attached to kinematics histograms.
+        histogram.Reset("ICES");
     });
 }
 

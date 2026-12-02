@@ -368,6 +368,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         analysis_progress.update(0);
     }
     std::cerr << "Writing ROOT output: " << output_path << '\n';
+    make_directory(output, "analysis");
     silicon_analysis.write(output);
     labr_analysis.write(output);
     bgo_analysis.write(output);
