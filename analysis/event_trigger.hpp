@@ -24,7 +24,7 @@ inline constexpr double scintillator_time_advance_ns(DetectorType type)
 }
 
 // Maximum out-of-order interval buffered by the live event builder (ns).
-inline constexpr double follow_reorder_ns = 120.0e9;
+inline constexpr double follow_reorder_ns = 60.0e9;
 
 inline const EventTriggerConfig event_trigger{
     75.0,  // Window before the trigger, in ns.
