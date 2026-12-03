@@ -172,15 +172,15 @@ public:
         tree->ResetBranchAddresses();
     }
 
-    void attach_output(TTree& tree, bool verbose)
+    void attach_output(TTree& tree, bool verbose, bool save_waveforms)
     {
         output_tree = &tree;
         if (build && !tree.Branch("trigger_index", &trigger_index, "trigger_index/I"))
             throw std::runtime_error("Cannot create trigger index branch");
-        silicon.add_branches(tree, verbose);
+        silicon.add_branches(tree, verbose, save_waveforms);
         labr.add_branches(tree);
         bgo.add_branches(tree);
-        reference.add_branches(tree, verbose);
+        reference.add_branches(tree, verbose, save_waveforms);
     }
 
     void write_histograms(TFile& file)
@@ -356,7 +356,7 @@ private:
 } // namespace
 
 int analyze_wave_run(int run, const std::string& output, bool build_events, int port,
-                     const std::string& address, int verbose)
+                     const std::string& address, int verbose, bool save_waveforms)
 {
     gEnv->SetValue("TFile.Recover", 0);
     std::set<int> modules;
@@ -368,7 +368,7 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     TFile file(staging.path().c_str(), "CREATE");
     if (file.IsZombie()) throw std::runtime_error("Cannot create output: " + output);
     TTree tree("tree", build_events ? "Built coincidence events" : "Individual signals");
-    analysis.attach_output(tree, verbose == 1);
+    analysis.attach_output(tree, save_waveforms && verbose == 1, save_waveforms);
 
     // Buffer file names during startup alignment, then replay them once in split order.
     std::vector<std::filesystem::path> startup;

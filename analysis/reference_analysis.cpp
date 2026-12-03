@@ -142,7 +142,7 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
 
 ReferenceAnalysis::~ReferenceAnalysis() = default;
 
-void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
+void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, bool save_waveforms)
 {
     const auto extent = "[" + std::to_string(state->board_slots) + "]";
     if (!tree.Branch("ref_all1", &state->ref_all1, "ref_all1/O")
@@ -151,7 +151,7 @@ void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
         || !tree.Branch("ts_corr_ns_ref", state->timestamp_corrected.data(),
                         ("ts_corr_ns_ref" + extent + "/D").c_str())
         || !tree.Branch("timing_ns_ref", state->timing_ns.data(), ("timing_ns_ref" + extent + "/D").c_str())
-        || !tree.Branch("waveform_ref", &state->waveforms)) {
+        || (save_waveforms && !tree.Branch("waveform_ref", &state->waveforms))) {
         throw std::runtime_error("Cannot create reference output branches");
     }
     if (save_processed_waveforms) {

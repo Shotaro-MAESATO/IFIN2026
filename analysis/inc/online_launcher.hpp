@@ -34,7 +34,7 @@ inline std::string quote_shell_argument(const std::string& value)
 }
 
 inline void run(int run_number = 20, bool build_events = false, int port = 5955,
-            const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool wave_input = false)
+            const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool wave_input = false, bool save_waveforms = false)
 {
     if (run_number < 0 || run_number > 9999 || port < 1 || port > 65535) {
         throw std::invalid_argument("Expected run number 0-9999 and HTTP port 1-65535");
@@ -68,6 +68,7 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
     }
     const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
+        + (save_waveforms ? " --wave" : "")
         + " --verbose " + std::to_string(verbose_level) + " "
         + input_argument + " " + quote_shell_argument(output);
     const int status = gSystem->Exec(command.c_str());

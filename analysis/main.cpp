@@ -68,7 +68,7 @@ int main(int argc, char* argv[])
     std::signal(SIGINT, ana::interrupt_analysis);
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
-                  << " [-b] [--verbose 0|1] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
+                  << " [-b] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
         std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
@@ -76,6 +76,7 @@ int main(int argc, char* argv[])
     bool follow = false;
     bool build_events = false;
     int online_port = 0;
+    bool save_waveforms = false;
     int verbose_level = 0;
     std::string online_address;
     std::vector<std::string> paths;
@@ -86,6 +87,10 @@ int main(int argc, char* argv[])
             const auto parsed = std::from_chars(number.data(), number.data() + number.size(), wave_run);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()
                 || wave_run < 0 || wave_run > 9999) return usage();
+        } else if (argument == "--wave") {
+            save_waveforms = true;
+        } else if (argument == "--no-waveforms") {
+            save_waveforms = false;
         } else if (argument == "--follow") {
             follow = true;
         } else if (argument == "-b" && !build_events) {
@@ -132,7 +137,7 @@ int main(int argc, char* argv[])
         if (wave_run >= 0) {
             if (follow || !online_port || paths.size() != 1) return usage();
             return ana::analyze_wave_run(wave_run, paths.front(), build_events, online_port,
-                                         online_address, verbose_level);
+                                         online_address, verbose_level, save_waveforms);
         }
         if (follow) {
             if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {
@@ -162,7 +167,7 @@ int main(int argc, char* argv[])
         std::cerr << "Mode: " << (build_events ? "event build" : "singles") << '\n';
         // Read mapped signals, optionally align and group them, then analyze and write the ROOT output.
         return ana::analyze_run(input_path, output_path.c_str(), lut_path, build_events,
-                                alignment_entries, online_port, online_address, verbose_level);
+                                alignment_entries, online_port, online_address, verbose_level, save_waveforms);
     } catch (const std::exception& error) {
         if (ana::analysis_interrupted) return 130;
         std::cerr << error.what() << '\n';

@@ -356,7 +356,7 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path, bool build
 
 SiliconAnalysis::~SiliconAnalysis() = default;
 
-void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
+void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, bool save_waveforms)
 {
     auto& output = state->output;
     output.save_processed_waveforms = save_processed_waveforms;
@@ -375,7 +375,7 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
         || !tree.Branch("energy_hard", &output.energy)
         || !tree.Branch("amax_hard", &output.amax_hard)
         || !tree.Branch("amax", &output.amax)
-        || !tree.Branch("waveform", &output.waveform)) {
+        || (save_waveforms && !tree.Branch("waveform", &output.waveform))) {
         throw std::runtime_error("Cannot create silicon output branches");
     }
     if (state->reconstruction
