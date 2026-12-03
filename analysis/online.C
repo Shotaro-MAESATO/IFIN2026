@@ -1,13 +1,18 @@
 #include "inc/online_launcher.hpp"
 
-// .x online.C(79, false, 5955)
-// Set build_events to true to build coincidence events.
+// Numbered runs write a ROOT file. Argument 2 selects singles (false) or built events (true).
+// .x online.C(66, true, 5955)                   // Omit waveform branches (default).
+// .x online.C(66, true, 5955, "", "", 0, true)  // Save original Si and ref waveforms.
+// .x online.C(66, true, 5955, "", "", 1, true)  // Also save processed waveforms.
+// Empty arguments 4 and 5 use the default output path and server address.
+// Argument 7 controls waveform storage. CFD and other waveform analyses run either way.
 void online(int run_number = 20, bool build_events = false, int port = 5955,
             const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool save_waveforms = false)
 {
     ana_online::run(run_number, build_events, port, output_path, bind_address, verbose_level, true, save_waveforms);
 }
 
+// Follow updates live histograms without writing a ROOT file.
 // .x online.C("follow", true, 5955)
 void online(const char* mode, bool build_events = false, int port = 5955,
             const char* wave_directory = "", const char* bind_address = "")
