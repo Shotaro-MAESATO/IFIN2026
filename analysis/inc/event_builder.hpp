@@ -24,7 +24,7 @@ struct TimedHit {
     bool is_trigger = false;
     bool use_for_alignment = true;
     bool is_reference = false;
-    bool is_bgo = false;
+    double scintillator_advance_ns = 0.0;
 };
 
 using ModuleBuffers = std::map<int, std::vector<TimedHit>>;
@@ -33,7 +33,7 @@ class EventBuilder {
 public:
     EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
                  const EventTriggerConfig& trigger, double reference_shift_ns = 0.0,
-                 double bgo_offset_ns = 0.0, int reference_module = 0);
+                 int reference_module = 0);
     EventBuilder(ModuleBuffers reference_sample, const EventTriggerConfig& trigger, int reference_module = 0);
     double module_offset(int module) const;
     void record_coincidence(std::size_t event_number, double trigger_time,

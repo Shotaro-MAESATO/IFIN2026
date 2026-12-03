@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../carbon12_analysis.hpp"
+#include "detector_lookup.hpp"
 
 #include <RtypesCore.h>
 
@@ -16,10 +17,13 @@ namespace ana {
 
 class ReferenceAnalysis;
 
+std::set<int> cebr_detector_ids(const DetectorLut& lut);
+
 class ScintillatorAnalysis {
 public:
     ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids,
-                         bool save_bgo_coincidence = false, const std::string& calibration_path = "");
+                         bool save_bgo_coincidence = false, const std::string& calibration_path = "",
+                         const std::set<int>& cebr_ids = {});
     ~ScintillatorAnalysis();
 
     void add_branches(TTree& tree);

@@ -89,8 +89,12 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
             throw std::runtime_error("Cannot write trigger windows");
         }
         const TParameter<double> reference_shift("reference_time_shift_ns", -reference_time_advance_ns);
-        const TParameter<double> bgo_offset("bgo_minus_labr_offset_ns", bgo_minus_labr_offset_ns);
-        if (output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0
+        const TParameter<double> bgo_offset("bgo_minus_labr_offset_ns", bgo_time_advance_ns - labr_time_advance_ns);
+        const TParameter<double> labr_advance("labr_time_advance_ns", labr_time_advance_ns);
+        const TParameter<double> bgo_advance("bgo_time_advance_ns", bgo_time_advance_ns);
+        const TParameter<double> cebr_advance("cebr_time_advance_ns", cebr_time_advance_ns);
+        if (output.WriteTObject(&cebr_advance) <= 0 || output.WriteTObject(&labr_advance) <= 0 || output.WriteTObject(&bgo_advance) <= 0
+            || output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0
             || output.WriteTObject(&bgo_offset) <= 0) {
             throw std::runtime_error("Cannot write coincidence settings");
         }

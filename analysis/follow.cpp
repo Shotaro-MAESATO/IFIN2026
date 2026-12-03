@@ -46,7 +46,7 @@ public:
               const std::string& address, int reference_module)
         : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt", build),
           reference(modules, lut), labr("ROSPHERE", "labr", detector_ids(), build,
-              "calib/labr/param/run0067_run0076/calib_param.txt"),
+              "calib/labr/param/run0067_run0076/calib_param.txt", cebr_detector_ids(lut)),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
     {
         monitor.register_beam(beam);
@@ -151,7 +151,7 @@ public:
             double corrected = ts;
             if (build) {
                 corrected += builder->module_offset(module);
-                if (type == DetectorType::BGO) corrected -= bgo_minus_labr_offset_ns;
+                corrected -= scintillator_time_advance_ns(type);
                 if (type == DetectorType::ReferenceSignal) corrected -= reference_time_advance_ns;
             }
             Signal signal{{signal_count++, module, channel, ts, corrected, trigger}, detector, adc, {info[0], info[1], info[2], info[3]}, {}};
@@ -250,6 +250,7 @@ private:
         case DetectorType::Silicon:
             silicon.analyze(signal.address, h, signal.adc, info, signal.waveform);
             break;
+        case DetectorType::CeBr:
         case DetectorType::LaBr:
             labr.analyze(signal.address.detector_seg, signal.address.detector_ch, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
             break;

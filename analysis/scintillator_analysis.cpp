@@ -1,4 +1,5 @@
 #include "inc/histogram_directory.hpp"
+#include "inc/detector_type.hpp"
 #include "inc/scintillator_analysis.hpp"
 #include "inc/reference_analysis.hpp"
 
@@ -89,9 +90,20 @@ struct ScintillatorAnalysis::State {
     }
 };
 
+std::set<int> cebr_detector_ids(const DetectorLut& lut)
+{
+    std::set<int> ids;
+    for (const auto& [key, address] : lut) {
+        if (address.detector_type == static_cast<int>(DetectorType::CeBr))
+            ids.insert(address.detector_seg * 5 + address.detector_ch - 1);
+    }
+    return ids;
+}
+
 ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string suffix,
                                            const std::set<int>& detector_ids,
-                                           bool save_bgo_coincidence, const std::string& calibration_path)
+                                           bool save_bgo_coincidence, const std::string& calibration_path,
+                                           const std::set<int>& cebr_ids)
     : state(std::make_unique<State>(std::move(directory), std::move(suffix)))
 {
     state->save_bgo_coincidence = save_bgo_coincidence;
@@ -131,9 +143,11 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
 
     for (int detector : detector_ids) {
         const auto number = std::string(group_names[detector / 5]) + std::to_string(detector % 5 + 1);
-        const auto adc_name = state->suffix + "_adc_" + number;
-        const auto energy_name = state->suffix + "_energy_" + number;
-        const auto title = state->directory + " " + group_names[detector / 5] + std::to_string(detector % 5 + 1);
+        const bool is_cebr = cebr_ids.count(detector) != 0;
+        const std::string prefix = is_cebr ? "cebr" : state->suffix;
+        const auto adc_name = prefix + "_adc_" + number;
+        const auto energy_name = prefix + "_energy_" + number;
+        const auto title = (is_cebr ? std::string("CeBr3") : state->directory) + " " + group_names[detector / 5] + std::to_string(detector % 5 + 1);
         auto& spectrum = state->spectra[detector];
         spectrum.adc = std::make_unique<TH1I>(
             adc_name.c_str(), (title + " ADC;ADC;Counts").c_str(), adc_bins, adc_min, adc_max);
@@ -150,24 +164,24 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
                     const auto name = energy_name + "_gate_" + gate.state + suffix;
                     std::ostringstream label;
                     label << title << ", kinema" << suffix << " " << gate.state << " +/- "
-                          << gate.half_width_mev << " MeV;LaBr energy [MeV];Hits";
+                          << gate.half_width_mev << " MeV;Energy [MeV];Hits";
                     auto& hist = spectrum.gated_energy[category][i];
                     hist = std::make_unique<TH1I>(name.c_str(), label.str().c_str(),
                                                   energy_bins, energy_min, energy_max);
                     hist->SetDirectory(nullptr);
                 }
             }
-            const auto timing_name = state->suffix + "_dt_ref_" + number;
+            const auto timing_name = prefix + "_dt_ref_" + number;
             spectrum.reference_timing = std::make_unique<TH1I>(
                 timing_name.c_str(), (title + " time resolution;Corrected detector - module reference timestamp [ns];Hits").c_str(),
                 timing_bins, timing_min_ns, timing_max_ns);
             spectrum.reference_timing->SetDirectory(nullptr);
-            const auto coin_name = state->suffix + "_bgo_coin_adc_" + number;
+            const auto coin_name = prefix + "_bgo_coin_adc_" + number;
             spectrum.bgo_coin = std::make_unique<TH1I>(
                 coin_name.c_str(), (title + " ADC in coincidence with BGO;ADC;Counts").c_str(),
                 adc_bins, adc_min, adc_max);
             spectrum.bgo_coin->SetDirectory(nullptr);
-            const auto no_coin_name = state->suffix + "_bgo_no_coin_adc_" + number;
+            const auto no_coin_name = prefix + "_bgo_no_coin_adc_" + number;
             spectrum.bgo_no_coin = std::make_unique<TH1I>(
                 no_coin_name.c_str(), (title + " ADC without matching BGO;ADC;Counts").c_str(),
                 adc_bins, adc_min, adc_max);

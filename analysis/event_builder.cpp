@@ -305,7 +305,7 @@ void EventTriggerConfig::validate() const
 }
 
 EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
-                           const EventTriggerConfig& trigger, double reference_shift_ns, double bgo_offset_ns, int reference_module)
+                           const EventTriggerConfig& trigger, double reference_shift_ns, int reference_module)
     : state(std::make_unique<State>())
 {
     trigger.validate();
@@ -314,9 +314,6 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         std::cout << "Module " << module << " timestamp offset: " << result.offset_ns << " ns\n";
     }
 
-    if (!std::isfinite(bgo_offset_ns)) {
-        throw std::invalid_argument("BGO timestamp offset must be finite");
-    }
     if (!std::isfinite(reference_shift_ns)) {
         throw std::invalid_argument("Reference timestamp shift must be finite");
     }
@@ -324,8 +321,8 @@ EventBuilder::EventBuilder(ModuleBuffers buffers, Long64_t alignment_entries,
         for (auto& hit : hits) {
             if (hit.is_reference) {
                 hit.corrected_ns += reference_shift_ns;
-            } else if (hit.is_bgo) {
-                hit.corrected_ns -= bgo_offset_ns;
+            } else {
+                hit.corrected_ns -= hit.scintillator_advance_ns;
             }
         }
     }

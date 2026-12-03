@@ -1,6 +1,7 @@
 #pragma once
 
 #include "inc/event_trigger_config.hpp"
+#include "inc/detector_type.hpp"
 
 namespace ana {
 
@@ -8,9 +9,19 @@ namespace ana {
 // Reference advance and BGO time corrections still apply independently.
 inline constexpr bool apply_module_time_offsets = true;
 
-// Measured BGO minus LaBr time after module alignment, in ns.
-// Subtract this offset from BGO timestamps before sorting and building events.
-inline constexpr double bgo_minus_labr_offset_ns = -105.0;
+// Subtract these advances after module alignment, before coincidence building.
+// Positive values move signals earlier; negative values move them later.
+inline constexpr double labr_time_advance_ns = 0.0;
+inline constexpr double cebr_time_advance_ns = 0.0;
+inline constexpr double bgo_time_advance_ns = -105.0;
+
+inline constexpr double scintillator_time_advance_ns(DetectorType type)
+{
+    if (type == DetectorType::LaBr) return labr_time_advance_ns;
+    if (type == DetectorType::CeBr) return cebr_time_advance_ns;
+    if (type == DetectorType::BGO) return bgo_time_advance_ns;
+    return 0.0;
+}
 
 // Maximum out-of-order interval buffered by the live event builder (ns).
 inline constexpr double follow_reorder_ns = 1.0e9;

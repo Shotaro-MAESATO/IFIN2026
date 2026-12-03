@@ -10,6 +10,7 @@ enum class DetectorType : int {
     BGO = 2,
     ReferenceSignal = 3,
     Current = 4,
+    CeBr = 5,
 };
 
 }

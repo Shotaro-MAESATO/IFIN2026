@@ -125,7 +125,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         scintillator_ids.insert(id);
     }
     ScintillatorAnalysis labr_analysis("ROSPHERE", "labr", scintillator_ids, build_events,
-        "calib/labr/param/run0067_run0076/calib_param.txt");
+        "calib/labr/param/run0067_run0076/calib_param.txt", cebr_detector_ids(lut));
     ScintillatorAnalysis bgo_analysis("BGO", "bgo", scintillator_ids);
     BeamMonitor beam;
     std::unique_ptr<OnlineMonitor> monitor;
@@ -187,7 +187,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
             && channel_number == alignment_channel->second;
         const ana::TimedHit hit{
             entry, module_number, channel_number, time_ns, time_ns, is_trigger,
-            use_for_alignment, is_reference, address->detector_type == static_cast<int>(DetectorType::BGO)
+            use_for_alignment, is_reference, scintillator_time_advance_ns(static_cast<DetectorType>(address->detector_type))
         };
         if (build_events) {
             buffers[module_number].push_back(hit);
@@ -205,7 +205,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     if (build_events) {
         event_builder = std::make_unique<EventBuilder>(
             std::move(buffers), alignment_entries, event_trigger,
-            -reference_time_advance_ns, bgo_minus_labr_offset_ns, reference_module);
+            -reference_time_advance_ns, reference_module);
         if (monitor) {
             monitor->register_event_build_histograms(*event_builder);
             monitor->show_coincidence_panels(event_builder->histogram_directory());
@@ -261,7 +261,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 const auto& raw = timed_hits[index];
                 const auto& address = lut.at({raw.module, raw.channel});
                 const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
-                const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::BGO;
+                const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::CeBr
+                    || detector_type == DetectorType::BGO;
                 if (adc->GetBranch()->GetEntry(raw.entry) <= 0
                     || (!is_scintillator && user_info_branch->GetEntry(raw.entry) <= 0)) {
                     throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
@@ -276,6 +277,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 case DetectorType::Silicon:
                     silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
                     break;
+                case DetectorType::CeBr:
                 case DetectorType::LaBr:
                     labr_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
                                           raw.timestamp_ns, raw.corrected_ns, adc_value);
