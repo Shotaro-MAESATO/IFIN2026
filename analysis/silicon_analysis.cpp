@@ -14,6 +14,8 @@
 #include "inc/filter/LPF_f15_N401.hpp"
 #endif
 
+#include <TCanvas.h>
+#include <TROOT.h>
 #include <TDirectory.h>
 #include <TH1I.h>
 #include <TH2I.h>
@@ -89,7 +91,34 @@ struct SiliconSegmentHistograms {
     std::unique_ptr<TH2I> ohmic_trigger_timing;
     SiliconCorrelations correlations;
     std::array<SiliconCorrelations, channels_per_segment> channel_correlations;
+    std::array<std::unique_ptr<TCanvas>, 2> comparison_canvases;
 };
+
+void make_comparison_canvases(int segment, SiliconSegmentHistograms& histograms)
+{
+    TVirtualPad::TContext pad_context;
+    constexpr int channels_per_canvas = channels_per_segment / 2;
+    for (int page = 0; page < 2; ++page) {
+        const int first = page * channels_per_canvas;
+        const auto range = "ch" + std::to_string(first) + "_" + std::to_string(first + channels_per_canvas - 1);
+        const auto name = "amax_energy_seg" + std::to_string(segment) + "_" + range;
+        const auto title = "Amax vs Energy - Seg" + std::to_string(segment) + " " + range;
+        // Create an off-screen canvas even when the analyzer has a display.
+        const bool was_batch = gROOT->IsBatch();
+        gROOT->SetBatch(true);
+        auto canvas = std::make_unique<TCanvas>(name.c_str(), title.c_str(), 1400, 1000);
+        gROOT->SetBatch(was_batch);
+        canvas->Divide(4, 4);
+        for (int index = 0; index < channels_per_canvas; ++index) {
+            const auto& pair = histograms.channel_correlations[first + index];
+            canvas->cd(2 * index + 1);
+            pair.amax_hard->Draw("COLZ");
+            canvas->cd(2 * index + 2);
+            pair.amax->Draw("COLZ");
+        }
+        histograms.comparison_canvases[page] = std::move(canvas);
+    }
+}
 
 struct SiliconCalibration {
     double offset;
@@ -276,6 +305,17 @@ struct SiliconAnalysis::State {
                            double adc, ULong64_t amax_hard, const std::vector<Short_t>& waveform);
 
     template <typename Visitor>
+    void visit_canvases(Visitor visit)
+    {
+        for (int segment = 1; segment <= silicon_segment_count; ++segment) {
+            const auto directory = "silicon/amax_energy/seg" + std::to_string(segment);
+            for (const auto& canvas : energy_histograms[segment - 1].comparison_canvases) {
+                visit(directory.c_str(), *canvas);
+            }
+        }
+    }
+
+    template <typename Visitor>
     void visit_histograms(Visitor visit)
     {
         if (reconstruction) reconstruction->visit_histograms(visit);
@@ -356,6 +396,7 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path, bool build
             histograms.channel_correlations[channel] = make_correlations(
                 channel_name, hard_title + channel_label, soft_title + channel_label);
         }
+        make_comparison_canvases(segment, histograms);
     }
 }
 
@@ -586,7 +627,7 @@ void SiliconAnalysis::fill_time_resolution(const ReferenceAnalysis& reference)
 void SiliconAnalysis::write(TDirectory& output) const
 {
     std::map<std::string, TDirectory*> directories;
-    state->visit_histograms([&](const char* path, TH1& histogram) {
+    auto write_object = [&](const char* path, TObject& histogram) {
         auto [entry, inserted] = directories.try_emplace(path);
         if (inserted) {
             entry->second = &ana::histogram_directory(output, path);
@@ -596,14 +637,18 @@ void SiliconAnalysis::write(TDirectory& output) const
             throw std::runtime_error(std::string("Cannot write silicon histogram: ") + path
                                      + "/" + histogram.GetName());
         }
-    });
+    };
+    state->visit_histograms(write_object);
+    state->visit_canvases(write_object);
 }
 
 void SiliconAnalysis::register_histograms(THttpServer& server) const
 {
-    state->visit_histograms([&server](const char* directory, TH1& histogram) {
-        server.Register(directory, &histogram);
-    });
+    auto register_object = [&server](const char* directory, TObject& object) {
+        server.Register(directory, &object);
+    };
+    state->visit_histograms(register_object);
+    state->visit_canvases(register_object);
 }
 
 void SiliconAnalysis::reset_histograms()
