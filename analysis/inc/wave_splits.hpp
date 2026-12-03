@@ -14,6 +14,14 @@ namespace ana {
 using Split = std::pair<int, int>;
 using Catalog = std::map<Split, std::filesystem::path>;
 
+inline std::filesystem::path default_wave_directory()
+{
+    // Gant keeps wave splits beside the checkout and merged runs in analysis/data.
+    const std::filesystem::path gant_directory = "../rawdata/wave";
+    if (std::filesystem::is_directory(gant_directory)) return gant_directory;
+    return "data";
+}
+
 inline Catalog find_splits(const std::filesystem::path& directory)
 {
     static const std::regex pattern(R"(^run([0-9]{4})_([0-9]{4,})_IFIN2026_wave\.root$)");

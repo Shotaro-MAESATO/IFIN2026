@@ -363,7 +363,7 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     int reference_module = -1;
     const auto lut = load_all_module_luts("lut/modules.txt", &modules, &reference_module);
     FollowRun analysis(lut, modules, build_events, port, address, reference_module);
-    const auto files = find_splits("../rawdata/wave");
+    const auto files = find_splits(ana::default_wave_directory());
     OnlineOutput staging(output.c_str());
     TFile file(staging.path().c_str(), "CREATE");
     if (file.IsZombie()) throw std::runtime_error("Cannot create output: " + output);

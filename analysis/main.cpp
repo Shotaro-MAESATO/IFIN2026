@@ -1,5 +1,6 @@
 #include "inc/analyzer.hpp"
 #include "inc/analysis_interrupt.hpp"
+#include "inc/wave_splits.hpp"
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -137,7 +138,7 @@ int main(int argc, char* argv[])
             if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {
                 return usage();
             }
-            return ana::follow_wave_files(paths.empty() ? "../rawdata/wave" : paths.front(),
+            return ana::follow_wave_files(paths.empty() ? ana::default_wave_directory().string() : paths.front(),
                                           build_events, online_port, online_address);
         }
         std::string output_path;

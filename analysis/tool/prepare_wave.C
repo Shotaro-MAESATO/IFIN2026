@@ -14,7 +14,7 @@ void prepare_wave(int run, const char* output, unsigned max_files = 0)
     gEnv->SetValue("TFile.Recover", 0);
     std::vector<std::filesystem::path> inputs;
     Long64_t entries = 0;
-    for (const auto& [key, path] : ana::find_splits("../rawdata/wave")) {
+    for (const auto& [key, path] : ana::find_splits(ana::default_wave_directory())) {
         if (key.first != run) continue;
         auto file = ana::open_completed(path);
         if (!file) {
