@@ -1,6 +1,7 @@
 #include "inc/carbon12_analysis.hpp"
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
+#include "inc/silicon_reconstruction.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/TWaveformAnalysis.hpp"
 #include "inc/event_builder.hpp"
@@ -80,6 +81,7 @@ struct SiliconSegmentHistograms {
     std::unique_ptr<TH2I> energy;
     std::unique_ptr<TH2I> timing_cfd;
     std::unique_ptr<TH2I> time_resolution;
+    std::unique_ptr<TH2I> ohmic_trigger_timing;
     SiliconCorrelations correlations;
     std::array<SiliconCorrelations, channels_per_segment> channel_correlations;
 };
@@ -169,6 +171,8 @@ std::unique_ptr<TH2I> make_silicon_hit_comparison()
 }
 
 struct SiliconHit {
+    bool adjacent_dead = false;
+    bool adjacent_noisy = false;
     int seg = -1;
     int channel = -1;
     double energy = std::numeric_limits<double>::quiet_NaN();
@@ -180,6 +184,11 @@ struct SiliconHit {
 
 struct SiliconOutput {
     int silicon_count = 0;
+    std::vector<bool> adjacent_dead, adjacent_noisy;
+    // -1 means no silicon was available for reconstruction.
+    int reco_status = -1;
+    std::vector<int> junction_index, neighbor_index, ohmic_index;
+    std::vector<double> reco_energy, radius_mm, phi_rad;
     std::vector<int> module, channel, segment, strip;
     std::vector<double> ts_ns, ts_corr_ns, timing_ns;
     std::vector<UShort_t> adc_hard;
@@ -192,6 +201,15 @@ struct SiliconOutput {
     void clear()
     {
         silicon_count = 0;
+        adjacent_dead.clear();
+        adjacent_noisy.clear();
+        reco_status = -1;
+        junction_index.clear();
+        neighbor_index.clear();
+        ohmic_index.clear();
+        reco_energy.clear();
+        radius_mm.clear();
+        phi_rad.clear();
         module.clear();
         channel.clear();
         segment.clear();
@@ -213,6 +231,8 @@ struct SiliconOutput {
     void append(const TimedHit& raw, SiliconHit&& hit, UShort_t adc,
                 const ULong64_t (&hardware_amax)[4], const std::vector<Short_t>& samples)
     {
+        adjacent_dead.push_back(hit.adjacent_dead);
+        adjacent_noisy.push_back(hit.adjacent_noisy);
         module.push_back(raw.module);
         channel.push_back(raw.channel);
         segment.push_back(hit.seg);
@@ -239,6 +259,7 @@ struct SiliconOutput {
 
 struct SiliconAnalysis::State {
     SiliconOutput output;
+    std::unique_ptr<si_reco::Reconstruction> reconstruction;
     Carbon12Analysis carbon12_analysis;
     SiliconCalibrations calibrations;
     art::WaveformAnalyzer waveform_analyzer;
@@ -252,6 +273,7 @@ struct SiliconAnalysis::State {
     template <typename Visitor>
     void visit_histograms(Visitor visit)
     {
+        if (reconstruction) reconstruction->visit_histograms(visit);
         carbon12_analysis.visit_histograms(visit);
         visit("silicon/hit", hits.hitmap);
         visit("silicon/hit", hits.hitmap_seg);
@@ -265,6 +287,8 @@ struct SiliconAnalysis::State {
             visit("silicon/spectra", *histograms.energy);
             visit("silicon/timing_cfd", *histograms.timing_cfd);
             visit("silicon/time_resolution", *histograms.time_resolution);
+            if (histograms.ohmic_trigger_timing)
+                visit("silicon/time_resolution_ohmic", *histograms.ohmic_trigger_timing);
 
             const auto directory = "silicon/amax_energy/seg" + std::to_string(segment);
             visit(directory.c_str(), *histograms.correlations.amax_hard);
@@ -278,9 +302,10 @@ struct SiliconAnalysis::State {
     }
 };
 
-SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
+SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path, bool build_events)
     : state(std::make_unique<State>())
 {
+    if (build_events) state->reconstruction = std::make_unique<si_reco::Reconstruction>();
     state->calibrations = load_silicon_calibrations(calibration_path);
     constexpr HistogramAxis channel_axis{channels_per_segment, -0.5, channels_per_segment - 0.5};
     for (int segment = 1; segment <= silicon_segment_count; ++segment) {
@@ -309,6 +334,12 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path)
                 + ";si_ch;Time difference [ns]",
             channel_axis, time_resolution_axis);
 
+        if (build_events) {
+            histograms.ohmic_trigger_timing = make_histogram(
+                name + "_dt_ohmic", detector_label + " relative to Ohmic trigger;si_ch;Hit - trigger [ns]",
+                channel_axis, time_resolution_axis);
+        }
+
         const auto hard_title = "Hardware Amax vs Energy - " + detector_label;
         const auto soft_title = "Soft " + segment_label;
         histograms.correlations = make_correlations(
@@ -330,6 +361,8 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
     auto& output = state->output;
     output.save_processed_waveforms = save_processed_waveforms;
     if (!tree.Branch("event_size_si", &output.silicon_count, "event_size_si/I")
+        || !tree.Branch("adjacent_dead_si", &output.adjacent_dead)
+        || !tree.Branch("adjacent_noisy_si", &output.adjacent_noisy)
         || !tree.Branch("module_si", &output.module)
         || !tree.Branch("channel_si", &output.channel)
         || !tree.Branch("seg_si", &output.segment)
@@ -345,6 +378,16 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
         || !tree.Branch("waveform", &output.waveform)) {
         throw std::runtime_error("Cannot create silicon output branches");
     }
+    if (state->reconstruction
+        && (!tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
+            || !tree.Branch("junction_index_si", &output.junction_index)
+            || !tree.Branch("junction_neighbor_index_si", &output.neighbor_index)
+            || !tree.Branch("ohmic_index_si", &output.ohmic_index)
+            || !tree.Branch("reco_energy_mev_si", &output.reco_energy)
+            || !tree.Branch("reco_radius_mm_si", &output.radius_mm)
+            || !tree.Branch("reco_phi_rad_si", &output.phi_rad))) {
+        throw std::runtime_error("Cannot create silicon reconstruction branches");
+    }
     if (save_processed_waveforms
         && (!tree.Branch("waveform_bsub_si", &output.waveform_bsub)
             || !tree.Branch("waveform_ma_si", &output.waveform_ma)
@@ -356,12 +399,15 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms)
 void SiliconAnalysis::clear_event()
 {
     state->output.clear();
+    state->carbon12_analysis.clear_event();
 }
 
 void SiliconAnalysis::analyze(const DetectorAddress& address, const TimedHit& hit, UShort_t adc,
                               const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform)
 {
     auto result = state->analyze_hit(address, {hit.module, hit.channel}, adc, amax_hard[0], waveform);
+    result.adjacent_dead = address.adjacent_dead;
+    result.adjacent_noisy = address.adjacent_noisy;
     state->output.append(hit, std::move(result), adc, amax_hard, waveform);
     ++state->output.silicon_count;
 }
@@ -393,7 +439,10 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
         ? nullptr : &coefficients->second;
     const double energy = calibration ? calibration->offset + calibration->slope * adc
         : std::numeric_limits<double>::quiet_NaN();
-    SiliconHit hit{address.detector_seg, address.detector_ch, energy};
+    SiliconHit hit;
+    hit.seg = address.detector_seg;
+    hit.channel = address.detector_ch;
+    hit.energy = energy;
     if (hit.seg < 1 || hit.seg > silicon_segment_count
         || hit.channel < 0 || hit.channel >= channels_per_segment) {
         return hit;
@@ -434,7 +483,7 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
         }
     }
 
-    carbon12_analysis.fill(hit.seg, hit.channel, energy, hit.amax,
+    carbon12_analysis.fill_junction_kinematics(hit.seg, hit.channel, energy, hit.amax,
                            static_cast<double>(amax_hard), !waveform.empty());
 
     const int detector_channel = (hit.seg - 1) * channels_per_segment + hit.channel;
@@ -447,6 +496,57 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
     hit_comparison->Fill(quadrant, is_ohmic ? 1 : 0);
     ana::fill_silicon_hit(*hits.ohmic, *hits.junction, hit.seg, hit.channel);
     return hit;
+}
+
+const carbon12::GateFlags& SiliconAnalysis::kinematic_gates() const
+{
+    return state->carbon12_analysis.gates();
+}
+
+void SiliconAnalysis::reconstruct_event()
+{
+    auto& output = state->output;
+    std::vector<si_reco::Strip> strips;
+    std::vector<size_t> output_indices;
+    for (size_t i = 0; i < output.segment.size(); ++i) {
+        if (output.segment[i] == -1) continue; // Placeholder for other detector types.
+        output_indices.push_back(i);
+        strips.push_back({output.segment[i], output.strip[i], output.energy[i],
+                          output.ts_corr_ns[i], output.timing_ns[i]});
+    }
+    if (strips.empty()) return;
+    const auto result = state->reconstruction->analyze(strips);
+    output.reco_status = static_cast<int>(result.status);
+    for (const auto& particle : result.particles) {
+        // Use waveform and PID observables from the same Ohmic hit as the energy.
+        const auto i = output_indices.at(particle.ohmic);
+        output.junction_index.push_back(output_indices.at(particle.junction));
+        const int neighbor = particle.neighbor < 0 ? -1 : static_cast<int>(output_indices.at(particle.neighbor));
+        output.neighbor_index.push_back(neighbor);
+        output.ohmic_index.push_back(i);
+        output.reco_energy.push_back(particle.energy_mev);
+        output.radius_mm.push_back(particle.radius_mm);
+        output.phi_rad.push_back(particle.phi_rad);
+        state->carbon12_analysis.fill_excitation(particle.radius_mm, particle.phi_rad, particle.energy_mev,
+            output.amax[i], output.amax_hard[i][0], !output.waveform[i].empty());
+    }
+}
+
+void SiliconAnalysis::fill_ohmic_trigger_timing(int trigger_index)
+{
+    const auto& hits = state->output;
+    if (trigger_index < 0 || static_cast<size_t>(trigger_index) >= hits.segment.size()) return;
+    const auto trigger = static_cast<size_t>(trigger_index);
+    if (hits.segment[trigger] != 5 || !(hits.timing_ns[trigger] >= 0.0)) return;
+
+    for (size_t i = 0; i < hits.segment.size(); ++i) {
+        const int seg = hits.segment[i];
+        if (i == trigger || seg < 1 || seg > 5 || !(hits.timing_ns[i] >= 0.0)) continue;
+        const double dt = (hits.ts_corr_ns[i] - hits.ts_corr_ns[trigger])
+                        + (hits.timing_ns[i] - hits.timing_ns[trigger]);
+        if (std::isfinite(dt))
+            state->energy_histograms[seg - 1].ohmic_trigger_timing->Fill(hits.strip[i], dt);
+    }
 }
 
 void SiliconAnalysis::fill_time_resolution(const ReferenceAnalysis& reference)

@@ -161,7 +161,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     std::set<int> module_numbers;
     int reference_module = -1;
     const auto lut = ana::load_all_module_luts(lut_path, &module_numbers, &reference_module);
-    ana::SiliconAnalysis silicon_analysis("calib/silicon/param/run0079/calib_param.txt");
+    ana::SiliconAnalysis silicon_analysis("calib/silicon/param/run0079/calib_param.txt", build_events);
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis(module_numbers, lut);
     constexpr int scintillator_detector_count = 25;
@@ -335,6 +335,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         }
 
         if (build_events) {
+            silicon_analysis.fill_ohmic_trigger_timing(trigger_index);
+            labr_analysis.fill_reference_timing(reference_analysis);
+            silicon_analysis.reconstruct_event();
+            labr_analysis.fill_kinema_spectra(silicon_analysis.kinematic_gates());
             labr_analysis.match_bgo(bgo_analysis);
         }
 

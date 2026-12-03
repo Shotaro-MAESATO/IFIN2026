@@ -1,10 +1,16 @@
 #pragma once
 
+#include <array>
+
 namespace ana::carbon12 {
 
 // Geometry and masses follow univ/work/simulation/alpha_12C_scatt_gamma_decay_with_detector.cpp.
 // Beam energy is at the reaction point. Measured energy is the full scattered-alpha kinetic energy.
 inline constexpr double beam_energy_mev = 25.0;
+// Silicon center relative to the reaction point. Upstream view: +x right, +y up.
+// Positive z is downstream; the silicon plane is perpendicular to the beam.
+inline constexpr double detector_x_mm = 0.0;
+inline constexpr double detector_y_mm = 0.0;
 inline constexpr double detector_z_mm = 40.0;
 inline constexpr double alpha_mass_mev = 3727.379;
 inline constexpr double carbon_mass_mev = 11174.862;
@@ -21,6 +27,21 @@ inline constexpr double theta_max_deg = 50.0;
 inline constexpr int kinetic_energy_bins = 500;
 inline constexpr double kinetic_energy_min_mev = 0.0;
 inline constexpr double kinetic_energy_max_mev = 25.0;
+
+// Vertical gates on both kinema plots: |E_J - E_theory(theta)| <= half_width_mev.
+struct KinematicGate {
+    const char* state;       // Matches the suffix of kinema/alpha_12C_<state>.txt.
+    double half_width_mev;
+};
+inline constexpr std::array<KinematicGate, 4> kinematic_gates{{
+    {"g.s", 0.3},
+    {"4.44", 0.3},
+    {"7.65", 0.3},
+    {"9.65", 0.3},
+}};
+// Category 0: Junction waveform absent. Category 1: Junction waveform present.
+inline constexpr std::array<const char*, 2> waveform_suffix{"", "_with_waveform"};
+using GateFlags = std::array<std::array<bool, kinematic_gates.size()>, waveform_suffix.size()>;
 
 // Replace this body with the desired Amax-versus-energy particle-identification condition.
 // amax_soft is NaN when waveform analysis is unavailable. amax_hard is user_info[0].

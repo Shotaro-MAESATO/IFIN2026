@@ -43,7 +43,7 @@ class FollowRun {
 public:
     FollowRun(const DetectorLut& lut, const std::set<int>& modules, bool build, int port,
               const std::string& address, int reference_module)
-        : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt"),
+        : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt", build),
           reference(modules, lut), labr("ROSPHERE", "labr", detector_ids(), build,
               "calib/labr/param/run0067_run0076/calib_param.txt"),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
@@ -247,6 +247,7 @@ private:
                 pending.pop_front();
             }
             if (signal.time.is_trigger) {
+                anchor_entry = signal.time.entry;
                 anchor = last_emitted;
                 anchored = true;
             }
@@ -258,10 +259,18 @@ private:
     {
         clear_event();
         times.clear();
+        int trigger_index = -1;
         for (const auto& signal : pending) {
+            if (signal.time.entry == anchor_entry &&
+                signal.address.detector_type == static_cast<int>(DetectorType::Silicon))
+                trigger_index = silicon.stored_hit_count();
             analyze(signal);
             times.push_back(signal.time);
         }
+        silicon.fill_ohmic_trigger_timing(trigger_index);
+        labr.fill_reference_timing(reference);
+        silicon.reconstruct_event();
+        labr.fill_kinema_spectra(silicon.kinematic_gates());
         labr.match_bgo(bgo);
         if (reference.finalize_event(true)) {
             silicon.fill_time_resolution(reference);
@@ -287,6 +296,7 @@ private:
     std::vector<TimedHit> times;
     double newest = -std::numeric_limits<double>::infinity();
     double last_emitted = -std::numeric_limits<double>::infinity();
+    Long64_t anchor_entry = -1;
     double anchor = 0;
     bool anchored = false;
     std::size_t event_count = 0;

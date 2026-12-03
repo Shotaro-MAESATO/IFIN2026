@@ -1,6 +1,7 @@
 #pragma once
 
 #include "detector_lookup.hpp"
+#include "../carbon12_analysis.hpp"
 
 #include <RtypesCore.h>
 
@@ -19,7 +20,7 @@ struct TimedHit;
 
 class SiliconAnalysis {
 public:
-    explicit SiliconAnalysis(const std::string& calibration_path);
+    explicit SiliconAnalysis(const std::string& calibration_path, bool build_events = false);
     ~SiliconAnalysis();
 
     void add_branches(TTree& tree, bool save_processed_waveforms = false);
@@ -30,6 +31,9 @@ public:
                              const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform);
     int size() const;
     int stored_hit_count() const;
+    const carbon12::GateFlags& kinematic_gates() const;
+    void reconstruct_event();
+    void fill_ohmic_trigger_timing(int trigger_index);
     void fill_time_resolution(const ReferenceAnalysis& reference);
     void write(TDirectory& output) const;
     void register_histograms(THttpServer& server) const;

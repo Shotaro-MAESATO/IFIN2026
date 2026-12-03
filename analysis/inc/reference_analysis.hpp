@@ -24,6 +24,7 @@ public:
     void analyze(int board, int channel, double timestamp_ns, double corrected_ns,
                  const std::vector<Short_t>& waveform);
     bool finalize_event(bool build_events);
+    double corrected_timestamp_ns(int board) const;
     double corrected_time_ns(int board) const;
     void print_summary(bool build_events) const;
     void register_histograms(THttpServer& server) const;

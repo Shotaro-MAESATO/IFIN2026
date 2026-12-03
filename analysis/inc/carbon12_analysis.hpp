@@ -23,11 +23,11 @@ namespace ana {
 class Carbon12Analysis {
 public:
     Carbon12Analysis()
-        : with_waveform("12C_Ex_with_waveform",
-              "^{12}C excitation, waveform present;E_{x} [MeV];Junction hits",
+        : with_waveform("h_12C_Ex_with_waveform",
+              "^{12}C excitation, Ohmic waveform present;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
-          without_waveform("12C_Ex",
-              "^{12}C excitation, waveform absent;E_{x} [MeV];Junction hits",
+          without_waveform("h_12C_Ex",
+              "^{12}C excitation, Ohmic waveform absent;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, waveform present;#theta_{lab} [deg];E_{#alpha} [MeV]",
@@ -48,15 +48,20 @@ public:
         }
     }
 
-    static double excitation_energy(int strip, double kinetic_energy)
+    static double reaction_radius_mm(double radius_mm, double phi_rad)
     {
-        if (strip < 0 || strip >= 16 || !std::isfinite(kinetic_energy) || kinetic_energy < 0) {
+        if (carbon12::detector_x_mm == 0.0 && carbon12::detector_y_mm == 0.0) return radius_mm;
+        return std::hypot(carbon12::detector_x_mm + radius_mm * std::cos(phi_rad),
+                          carbon12::detector_y_mm + radius_mm * std::sin(phi_rad));
+    }
+
+    static double excitation_energy(double radius_mm, double kinetic_energy)
+    {
+        if (!std::isfinite(radius_mm) || radius_mm < 0 || !std::isfinite(kinetic_energy) || kinetic_energy < 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        const double radius = detail::inner_radius
-            + (strip + 0.5) * (detail::outer_radius - detail::inner_radius) / 16.0;
         const double cos_theta = carbon12::detector_z_mm
-            / std::hypot(carbon12::detector_z_mm, radius);
+            / std::hypot(carbon12::detector_z_mm, radius_mm);
         const double incident_momentum = std::sqrt(carbon12::beam_energy_mev
             * (carbon12::beam_energy_mev + 2.0 * carbon12::alpha_mass_mev));
         const double scattered_momentum = std::sqrt(kinetic_energy
@@ -77,21 +82,40 @@ public:
             / (std::sqrt(missing_mass_squared) + carbon12::carbon_mass_mev);
     }
 
-    void fill(int segment, int strip, double energy, double soft_amax, double hard_amax,
-              bool has_waveform)
+    void fill_excitation(double radius_mm, double phi_rad, double energy, double soft_amax, double hard_amax,
+                         bool has_waveform)
     {
-        if (segment < 1 || segment > 4) return;
-        const double excitation = excitation_energy(strip, energy);
+        const double excitation = excitation_energy(reaction_radius_mm(radius_mm, phi_rad), energy);
         if (!std::isfinite(excitation)
             || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
         auto& histogram = has_waveform ? with_waveform : without_waveform;
         histogram.Fill(excitation);
+    }
+
+    void fill_junction_kinematics(int segment, int strip, double energy, double soft_amax,
+                                  double hard_amax, bool has_waveform)
+    {
+        if (segment < 1 || segment > 4 || strip < 0 || strip >= 16) return;
         const double radius = detail::inner_radius
             + (strip + 0.5) * (detail::outer_radius - detail::inner_radius) / 16.0;
-        const double theta = std::atan2(radius, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
+        // A Junction hit alone identifies a quadrant, so use its center azimuth.
+        const double phi = detail::sector_angle(segment - 0.5, 4);
+        const double transverse = reaction_radius_mm(radius, phi);
+        if (!std::isfinite(excitation_energy(transverse, energy))
+            || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
+        const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
         auto& kinema = has_waveform ? kinema_with_waveform : kinema_without_waveform;
         kinema.Fill(theta, energy);
+        if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
+        for (size_t i = 0; i < curves.size(); ++i) {
+            const double delta = energy - curves[i]->Eval(theta);
+            if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev)
+                event_gates[has_waveform ? 1 : 0][i] = true;
+        }
     }
+
+    void clear_event() { event_gates = {}; }
+    const carbon12::GateFlags& gates() const { return event_gates; }
 
     template<class Visitor>
     void visit_histograms(Visitor visit)
@@ -103,15 +127,18 @@ public:
     }
 
 private:
-    static void add_theory_curves(TH2D& histogram)
+    carbon12::GateFlags event_gates{};
+    // Non-owning views of the curves attached to the ordinary kinema histogram.
+    std::array<const TGraph*, carbon12::kinematic_gates.size()> curves{};
+    void add_theory_curves(TH2D& histogram)
     {
-        const char* states[] = {"g.s", "4.44", "7.65", "9.65"};
+        const auto& gates = carbon12::kinematic_gates;
         const int colors[] = {kRed + 1, kOrange + 7, kGreen + 2, kMagenta + 1};
         auto legend = std::make_unique<TLegend>(0.62, 0.72, 0.88, 0.90);
         legend->SetBorderSize(0);
         legend->SetFillStyle(0);
-        for (int state = 0; state < 4; ++state) {
-            const std::string path = std::string("kinema/alpha_12C_") + states[state] + ".txt";
+        for (size_t state = 0; state < gates.size(); ++state) {
+            const std::string path = std::string("kinema/alpha_12C_") + gates[state].state + ".txt";
             std::ifstream input(path);
             if (!input) throw std::runtime_error("Cannot open kinematics table: " + path);
             std::vector<std::pair<double, double>> points;
@@ -138,8 +165,8 @@ private:
             TGraph full;
             for (const auto& [theta, energy] : points) full.SetPoint(full.GetN(), theta, energy);
             auto graph = std::make_unique<TGraph>();
-            graph->SetName((std::string("theory_") + states[state]).c_str());
-            graph->SetTitle(states[state]);
+            graph->SetName((std::string("theory_") + gates[state].state).c_str());
+            graph->SetTitle(gates[state].state);
             graph->SetLineColor(colors[state]);
             graph->SetLineWidth(2);
             graph->SetPoint(0, carbon12::theta_min_deg, full.Eval(carbon12::theta_min_deg));
@@ -149,7 +176,9 @@ private:
                 }
             }
             graph->SetPoint(graph->GetN(), carbon12::theta_max_deg, full.Eval(carbon12::theta_max_deg));
-            const std::string label = state == 0 ? "g.s." : std::string("E_{x} = ") + states[state] + " MeV";
+            const std::string label = state == 0 ? "g.s." : std::string("E_{x} = ") + gates[state].state + " MeV";
+            graph->SetBit(TGraph::kIsSortedX);
+            if (&histogram == &kinema_without_waveform) curves[state] = graph.get();
             legend->AddEntry(graph.get(), label.c_str(), "l");
             histogram.GetListOfFunctions()->Add(graph.release(), "L SAME");
         }

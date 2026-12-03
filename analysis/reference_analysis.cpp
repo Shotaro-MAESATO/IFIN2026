@@ -241,6 +241,13 @@ bool ReferenceAnalysis::finalize_event(bool build_events)
     return state->ref_all1;
 }
 
+double ReferenceAnalysis::corrected_timestamp_ns(int board) const
+{
+    if (board < 0 || static_cast<std::size_t>(board) >= state->board_slots || !state->seen[board])
+        return std::numeric_limits<double>::quiet_NaN();
+    return state->timestamp_corrected[board];
+}
+
 double ReferenceAnalysis::corrected_time_ns(int board) const
 {
     if (board < 0 || static_cast<std::size_t>(board) >= state->board_slots || !state->seen[board]

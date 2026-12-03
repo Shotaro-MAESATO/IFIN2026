@@ -1,5 +1,6 @@
 #include "inc/histogram_directory.hpp"
 #include "inc/scintillator_analysis.hpp"
+#include "inc/reference_analysis.hpp"
 
 #include <TDirectory.h>
 #include <TH1I.h>
@@ -28,7 +29,15 @@ constexpr int energy_bins = 1000;
 constexpr double energy_min = 0.0;
 constexpr double energy_max = 20.0;
 
+// Corrected timestamp differences include the event-builder reference advance.
+constexpr int timing_bins = 2000;
+constexpr double timing_min_ns = -1000.0;
+constexpr double timing_max_ns = 1000.0;
+
 struct Spectra {
+    using StateSpectra = std::array<std::unique_ptr<TH1I>, ana::carbon12::kinematic_gates.size()>;
+    std::array<StateSpectra, ana::carbon12::waveform_suffix.size()> gated_energy;
+    std::unique_ptr<TH1I> reference_timing;
     std::unique_ptr<TH1I> adc;
     std::unique_ptr<TH1I> energy;
     std::unique_ptr<TH1I> bgo_coin;
@@ -63,6 +72,15 @@ struct ScintillatorAnalysis::State {
             const auto group = directory + "/" + group_names[id / 5];
             visitor(group + "/adc", *spectrum.adc);
             visitor(group + "/energy", *spectrum.energy);
+            for (size_t category = 0; category < spectrum.gated_energy.size(); ++category) {
+                const auto directory = std::string("analysis/kinema_gate") + carbon12::waveform_suffix[category];
+                const auto& states = spectrum.gated_energy[category];
+                for (size_t i = 0; i < states.size(); ++i) {
+                    if (states[i]) visitor(directory + "/" + carbon12::kinematic_gates[i].state
+                                           + "/" + group_names[id / 5], *states[i]);
+                }
+            }
+            if (spectrum.reference_timing) visitor(group + "/time_resolution", *spectrum.reference_timing);
             if (spectrum.bgo_coin) {
                 visitor(group + "/bgo_coin", *spectrum.bgo_coin);
                 visitor(group + "/bgo_no_coin", *spectrum.bgo_no_coin);
@@ -125,6 +143,25 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
             energy_bins, energy_min, energy_max);
         spectrum.energy->SetDirectory(nullptr);
         if (state->save_bgo_coincidence) {
+            for (size_t category = 0; category < spectrum.gated_energy.size(); ++category) {
+                const auto suffix = carbon12::waveform_suffix[category];
+                for (size_t i = 0; i < carbon12::kinematic_gates.size(); ++i) {
+                    const auto& gate = carbon12::kinematic_gates[i];
+                    const auto name = energy_name + "_gate_" + gate.state + suffix;
+                    std::ostringstream label;
+                    label << title << ", kinema" << suffix << " " << gate.state << " +/- "
+                          << gate.half_width_mev << " MeV;LaBr energy [MeV];Hits";
+                    auto& hist = spectrum.gated_energy[category][i];
+                    hist = std::make_unique<TH1I>(name.c_str(), label.str().c_str(),
+                                                  energy_bins, energy_min, energy_max);
+                    hist->SetDirectory(nullptr);
+                }
+            }
+            const auto timing_name = state->suffix + "_dt_ref_" + number;
+            spectrum.reference_timing = std::make_unique<TH1I>(
+                timing_name.c_str(), (title + " time resolution;Corrected detector - module reference timestamp [ns];Hits").c_str(),
+                timing_bins, timing_min_ns, timing_max_ns);
+            spectrum.reference_timing->SetDirectory(nullptr);
             const auto coin_name = state->suffix + "_bgo_coin_adc_" + number;
             spectrum.bgo_coin = std::make_unique<TH1I>(
                 coin_name.c_str(), (title + " ADC in coincidence with BGO;ADC;Counts").c_str(),
@@ -205,6 +242,28 @@ void ScintillatorAnalysis::analyze(int segment, int detector_channel, int module
     state->energy.push_back(energy);
     ++state->size;
     spectrum->second.adc->Fill(adc);
+}
+
+void ScintillatorAnalysis::fill_kinema_spectra(const carbon12::GateFlags& gates)
+{
+    for (size_t i = 0; i < state->energy.size(); ++i) {
+        if (!std::isfinite(state->energy[i])) continue;
+        auto& spectra = state->spectra.at(state->detector[i]).gated_energy;
+        for (size_t category = 0; category < gates.size(); ++category) {
+            for (size_t gate = 0; gate < gates[category].size(); ++gate) {
+                if (gates[category][gate]) spectra[category][gate]->Fill(state->energy[i]);
+            }
+        }
+    }
+}
+
+void ScintillatorAnalysis::fill_reference_timing(const ReferenceAnalysis& reference)
+{
+    for (size_t i = 0; i < state->detector.size(); ++i) {
+        const double delta_ns = state->ts_corr[i] - reference.corrected_timestamp_ns(state->module[i]);
+        if (std::isfinite(delta_ns))
+            state->spectra.at(state->detector[i]).reference_timing->Fill(delta_ns);
+    }
 }
 
 void ScintillatorAnalysis::match_bgo(const ScintillatorAnalysis& bgo)

@@ -34,6 +34,20 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<double> amax;
     // std::vector<std::vector<Short_t>> waveform;
 
+    // Per-hit LUT flags use the same indices as ch_si.
+    // std::vector<bool> adjacent_dead_si;
+    // std::vector<bool> adjacent_noisy_si;
+    // Built events only. Status: -1 no silicon, 0 unmatched, 1 unique,
+    // 2 ambiguous, 3 unsupported sharing, 4 busy, 5 invalid.
+    // Int_t reco_status_si = -1;
+    // One entry per accepted particle. Indices refer to seg_si/ch_si; -1 means no neighbor.
+    // std::vector<int> junction_index_si;
+    // std::vector<int> junction_neighbor_index_si;
+    // std::vector<int> ohmic_index_si;
+    // std::vector<double> reco_energy_mev_si;
+    // std::vector<double> reco_radius_mm_si;
+    // std::vector<double> reco_phi_rad_si;
+
     // LaBr.
     // Int_t event_size_labr = 0;
     // std::vector<int> module_labr;
@@ -105,6 +119,23 @@ void analyze_event(const char* path = "rootfile/event0001.root")
 
     // Silicon.
     bind("event_size_si", &event_size_si);
+    // bind("reco_status_si", &reco_status_si);
+    // auto* adjacent_dead_si_ptr = &adjacent_dead_si;
+    // bind("adjacent_dead_si", &adjacent_dead_si_ptr);
+    // auto* adjacent_noisy_si_ptr = &adjacent_noisy_si;
+    // bind("adjacent_noisy_si", &adjacent_noisy_si_ptr);
+    // auto* junction_index_si_ptr = &junction_index_si;
+    // bind("junction_index_si", &junction_index_si_ptr);
+    // auto* junction_neighbor_index_si_ptr = &junction_neighbor_index_si;
+    // bind("junction_neighbor_index_si", &junction_neighbor_index_si_ptr);
+    // auto* ohmic_index_si_ptr = &ohmic_index_si;
+    // bind("ohmic_index_si", &ohmic_index_si_ptr);
+    // auto* reco_energy_mev_si_ptr = &reco_energy_mev_si;
+    // bind("reco_energy_mev_si", &reco_energy_mev_si_ptr);
+    // auto* reco_radius_mm_si_ptr = &reco_radius_mm_si;
+    // bind("reco_radius_mm_si", &reco_radius_mm_si_ptr);
+    // auto* reco_phi_rad_si_ptr = &reco_phi_rad_si;
+    // bind("reco_phi_rad_si", &reco_phi_rad_si_ptr);
     // auto* module_si_ptr = &module_si;
     // bind("module_si", &module_si_ptr);
     // auto* channel_si_ptr = &channel_si;

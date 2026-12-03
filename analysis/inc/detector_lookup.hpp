@@ -1,6 +1,7 @@
 #ifndef ANALYZER_DETECTOR_LOOKUP_HPP
 #define ANALYZER_DETECTOR_LOOKUP_HPP
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -17,6 +18,10 @@ struct DetectorAddress {
     int detector_type;
     int detector_seg;
     int detector_ch;
+    bool dead = false;
+    bool noisy = false;
+    bool adjacent_dead = false;
+    bool adjacent_noisy = false;
 };
 
 using ModuleChannel = std::pair<int, int>;
@@ -35,6 +40,8 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
     while (std::getline(input, line)) {
         ++line_no;
         const auto comment = line.find('#');
+        std::string annotation;
+        if (comment != std::string::npos) annotation = line.substr(comment + 1);
         if (comment != std::string::npos) {
             line.erase(comment);
         }
@@ -54,6 +61,16 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
             || (row >> extra)) {
             throw std::runtime_error(
                 location + ": expected Mod Ch detector_type detector_seg detector_ch");
+        }
+        // Quality tags are whole words in the trailing wiring comment.
+        for (char& ch : annotation) {
+            const auto c = static_cast<unsigned char>(ch);
+            ch = std::isalpha(c) ? static_cast<char>(std::tolower(c)) : ' ';
+        }
+        std::istringstream tags(annotation);
+        for (std::string tag; tags >> tag;) {
+            if (tag == "dead") address.dead = true;
+            if (tag == "noise" || tag == "noisy") address.noisy = true;
         }
         if (!lut.emplace(ModuleChannel{module_no, channel_no}, address).second) {
             throw std::runtime_error(location + ": duplicate module/channel");
@@ -119,6 +136,19 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
     }
     if (input.bad() || !input.eof()) {
         throw std::runtime_error("Cannot read LUT manifest: " + manifest_path.string());
+    }
+    // Resolve physical neighbors after merging modules: a segment can span boards.
+    for (auto& [key, hit] : lut) {
+        if (hit.detector_type != 0) continue;
+        for (const auto& [other_key, other] : lut) {
+            if (other.detector_type != 0 || other.detector_seg != hit.detector_seg) continue;
+            const int distance = std::abs(hit.detector_ch - other.detector_ch);
+            const bool wraps_ohmic = hit.detector_seg == 5 && distance == 15;
+            if (distance == 1 || wraps_ohmic) {
+                hit.adjacent_dead |= other.dead;
+                hit.adjacent_noisy |= other.noisy;
+            }
+        }
     }
     if (module_numbers) {
         *module_numbers = std::move(modules);

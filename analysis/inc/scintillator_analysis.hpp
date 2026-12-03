@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../carbon12_analysis.hpp"
+
 #include <RtypesCore.h>
 
 #include <memory>
@@ -12,6 +14,8 @@ class TTree;
 
 namespace ana {
 
+class ReferenceAnalysis;
+
 class ScintillatorAnalysis {
 public:
     ScintillatorAnalysis(std::string directory, std::string suffix, const std::set<int>& detector_ids,
@@ -21,6 +25,8 @@ public:
     void add_branches(TTree& tree);
     void clear_event();
     void analyze(int segment, int detector_channel, int module, int channel, double ts, double ts_corr, UShort_t adc);
+    void fill_reference_timing(const ReferenceAnalysis& reference);
+    void fill_kinema_spectra(const carbon12::GateFlags& gates);
     void match_bgo(const ScintillatorAnalysis& bgo);
     int size() const;
     void write(TDirectory& output) const;
