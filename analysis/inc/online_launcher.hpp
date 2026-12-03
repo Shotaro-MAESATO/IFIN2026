@@ -2,6 +2,8 @@
 
 #include <TSystem.h>
 
+#include <csignal>
+#include <sys/wait.h>
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
@@ -9,6 +11,14 @@
 #include <string>
 
 namespace ana_online {
+
+// TSystem::Exec returns the shell wait status on Unix.
+inline bool interrupted_command(int status)
+{
+    if (status < 0) return false;
+    return (WIFEXITED(status) && WEXITSTATUS(status) == 128 + SIGINT)
+        || (WIFSIGNALED(status) && WTERMSIG(status) == SIGINT);
+}
 
 inline std::string quote_shell_argument(const std::string& value)
 {
@@ -41,7 +51,9 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
         throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
     }
     const auto build_command = "make -C " + quote_shell_argument(directory.string()) + " analyzer";
-    if (gSystem->Exec(build_command.c_str()) != 0) {
+    const int build_status = gSystem->Exec(build_command.c_str());
+    if (interrupted_command(build_status)) return;
+    if (build_status != 0) {
         throw std::runtime_error("Could not build the online analyzer");
     }
     const auto default_output = std::string("rootfile/") + (build_events ? "event" : "run")
@@ -59,7 +71,7 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
         + " --verbose " + std::to_string(verbose_level) + " "
         + input_argument + " " + quote_shell_argument(output);
     const int status = gSystem->Exec(command.c_str());
-    if (status != 0 && status != 130) {
+    if (status != 0 && !interrupted_command(status)) {
         throw std::runtime_error("Online analyzer stopped with an error");
     }
 }
@@ -80,7 +92,7 @@ inline void follow(const char* mode, bool build_events = false, int port = 5955,
         + (*bind_address ? " --bind " + quote_shell_argument(bind_address) : "")
         + " " + quote_shell_argument(wave_directory);
     const int status = gSystem->Exec(command.c_str());
-    if (status != 0 && status != 130) {
+    if (status != 0 && !interrupted_command(status)) {
         throw std::runtime_error("Follow analyzer stopped with an error");
     }
 }
