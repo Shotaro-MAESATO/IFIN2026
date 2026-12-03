@@ -355,7 +355,8 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     if (monitor) {
         online_output->publish();
         online_output.reset();
-        // monitor->wait_for_interrupt(timed_hits.size());
+        std::cerr << "Saved: " << output_path << std::endl;
+        if (!analysis_interrupted) monitor->wait_for_interrupt(timed_hits.size());
     }
     return 0;
 }

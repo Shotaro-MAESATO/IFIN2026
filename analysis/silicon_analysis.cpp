@@ -40,11 +40,11 @@ struct HistogramAxis {
 // Each axis specifies the number of bins, lower edge and upper edge.
 constexpr HistogramAxis adc_hard_axis{595, 50.0, 6000.0};
 constexpr HistogramAxis adc_fir_axis{400, 0.0, 8000.0};
-constexpr HistogramAxis energy_axis{600, 0.0, 12.0};
+constexpr HistogramAxis energy_axis{300, 0.0, 30.0};
 constexpr HistogramAxis timing_cfd_axis{500, 500.0, 1000.0};
 constexpr HistogramAxis time_resolution_axis{3000, -750.0, 750.0};
-constexpr HistogramAxis correlation_energy_axis{240, 0.0, 12.0};
-constexpr HistogramAxis amax_hard_axis{256, 0.0, 65536.0};
+constexpr HistogramAxis correlation_energy_axis{300, 0.0, 30.0};
+constexpr HistogramAxis amax_hard_axis{256, 3000.0, 9000.0};
 constexpr HistogramAxis amax_axis{200, 0.0, 1.0};
 
 std::unique_ptr<TH2I> make_histogram(const std::string& name, const std::string& title,

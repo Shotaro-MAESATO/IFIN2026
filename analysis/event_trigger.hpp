@@ -12,7 +12,7 @@ inline constexpr bool apply_module_time_offsets = true;
 // Subtract these advances after module alignment, before coincidence building.
 // Positive values move signals earlier; negative values move them later.
 inline constexpr double labr_time_advance_ns = 0.0;
-inline constexpr double cebr_time_advance_ns = 0.0;
+inline constexpr double cebr_time_advance_ns = 45.0;
 inline constexpr double bgo_time_advance_ns = -105.0;
 
 inline constexpr double scintillator_time_advance_ns(DetectorType type)
@@ -24,11 +24,11 @@ inline constexpr double scintillator_time_advance_ns(DetectorType type)
 }
 
 // Maximum out-of-order interval buffered by the live event builder (ns).
-inline constexpr double follow_reorder_ns = 60.0e9;
+inline constexpr double follow_reorder_ns = 120.0e9;
 
 inline const EventTriggerConfig event_trigger{
-    50.0,  // Window before the trigger, in ns.
-    50.0,  // Window after the trigger, in ns.
+    75.0,  // Window before the trigger, in ns.
+    75.0,  // Window after the trigger, in ns.
     {
         // Each row is {{detector_type, detector_seg, detector_ch}, module}.
         // Use -1 to match any segment, channel, or module in the corresponding field.

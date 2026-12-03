@@ -275,7 +275,10 @@ private:
         newest = std::max(newest, signal.time.corrected_ns);
         queue.push_back(std::move(signal));
         std::push_heap(queue.begin(), queue.end(), Later{});
-        while (!queue.empty() && newest - queue.front().time.corrected_ns > follow_reorder_ns) pop_next();
+        while (!queue.empty() && newest - queue.front().time.corrected_ns > follow_reorder_ns) {
+            check_interrupt();
+            pop_next();
+        }
     }
 
     void pop_next()
@@ -403,13 +406,15 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     } catch (const AnalysisInterrupted&) {
         std::cerr << "Saving completed events: " << tree.GetEntries() << '\n';
     }
+    std::cerr << "Writing ROOT output: " << output << std::endl;
     analysis.write_histograms(file);
     if (file.WriteTObject(&tree) <= 0) throw std::runtime_error("Cannot write output tree");
     tree.SetDirectory(nullptr);
     file.Close();
     if (file.TestBit(TFile::kWriteError)) throw std::runtime_error("Cannot write output: " + output);
     staging.publish();
-    // analysis.display_results();
+    std::cerr << "Saved: " << output << std::endl;
+    if (!analysis_interrupted) analysis.display_results();
     return 0;
 }
 
@@ -423,6 +428,10 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
     int run = -1;
     while (true) {
         FollowRun analysis(lut, modules, build_events, port, address, reference_module);
+        // Follow owns only read-only inputs and live histograms. Let the OS release
+        // the potentially large waveform queue immediately on terminal interrupt.
+        std::signal(SIGINT, SIG_DFL);
+        if (analysis_interrupted) return 130;
         int split = 0;
         while (!analysis_interrupted) {
             auto files = find_splits(directory);

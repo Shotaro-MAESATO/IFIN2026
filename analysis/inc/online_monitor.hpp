@@ -124,6 +124,9 @@ public:
 
     void wait_for_interrupt(Long64_t processed)
     {
+        // The output has been published; closing the monitor needs no ROOT cleanup.
+        std::signal(SIGINT, SIG_DFL);
+        if (analysis_interrupted) return;
         std::cerr << "Analysis complete. Monitor remains available until Ctrl-C.\n";
         while (!analysis_interrupted) {
             service_requests();
