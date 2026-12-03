@@ -1,0 +1,100 @@
+#pragma once
+
+#include "online_monitor.hpp"
+#include "../event_trigger.hpp"
+#include "../reference_signal.hpp"
+#include <TFile.h>
+#include <TParameter.h>
+#include <cstdlib>
+#include <filesystem>
+
+namespace ana {
+
+class OnlineOutput {
+public:
+    explicit OnlineOutput(const char* destination)
+        : final_path(std::filesystem::absolute(destination))
+    {
+        auto pattern = (final_path.parent_path() / ".online.XXXXXX").string();
+        const char* directory = mkdtemp(pattern.data());
+        if (!directory) {
+            throw std::runtime_error("Cannot create a temporary output directory beside "
+                                     + final_path.string());
+        }
+        staging_directory = directory;
+        staging_path = staging_directory / final_path.filename();
+    }
+
+    ~OnlineOutput()
+    {
+        std::error_code error;
+        std::filesystem::remove(staging_path, error);
+        std::filesystem::remove(staging_directory, error);
+    }
+
+    const std::filesystem::path& path() const { return staging_path; }
+
+    void publish()
+    {
+        std::filesystem::rename(staging_path, final_path);
+    }
+
+private:
+    std::filesystem::path final_path;
+    std::filesystem::path staging_directory;
+    std::filesystem::path staging_path;
+};
+
+inline TDirectory& make_directory(TDirectory& parent, const char* name)
+{
+    auto* directory = parent.GetDirectory(name);
+    if (!directory) {
+        directory = parent.mkdir(name);
+    }
+    if (!directory) {
+        throw std::runtime_error(std::string("Cannot create ROOT directory: ") + name);
+    }
+    return *directory;
+}
+
+inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconAnalysis& silicon_analysis,
+                                      ScintillatorAnalysis& labr_analysis, ScintillatorAnalysis& bgo_analysis,
+                                      ReferenceAnalysis& reference_analysis, EventBuilder* event_builder)
+{
+    make_directory(output, "analysis");
+    auto& beam_directory = make_directory(output, "beam");
+    beam.visit([&](TH1& hist) {
+        if (beam_directory.WriteTObject(&hist) <= 0) throw std::runtime_error("Cannot write beam histogram");
+    });
+    silicon_analysis.write(output);
+    labr_analysis.write(output);
+    bgo_analysis.write(output);
+    reference_analysis.write_histograms(output);
+    if (event_builder) {
+        event_builder->visit_histograms([&](const char* path, TH1& histogram) {
+            auto& directory = make_directory(output, path);
+            if (directory.WriteTObject(&histogram) <= 0) {
+                throw std::runtime_error("Cannot write coincidence histogram");
+            }
+        });
+        const double window_ns = event_trigger.before_ns + event_trigger.after_ns;
+        const TParameter<int> alignment_enabled("apply_module_time_offsets", apply_module_time_offsets);
+        if (output.WriteTObject(&alignment_enabled) <= 0) {
+            throw std::runtime_error("Cannot write timestamp alignment setting");
+        }
+        const TParameter<double> window("coincidence_window_ns", window_ns);
+        const TParameter<double> before("trigger_before_ns", event_trigger.before_ns);
+        const TParameter<double> after("trigger_after_ns", event_trigger.after_ns);
+        if (output.WriteTObject(&before) <= 0 || output.WriteTObject(&after) <= 0) {
+            throw std::runtime_error("Cannot write trigger windows");
+        }
+        const TParameter<double> reference_shift("reference_time_shift_ns", -reference_time_advance_ns);
+        const TParameter<double> bgo_offset("bgo_minus_labr_offset_ns", bgo_minus_labr_offset_ns);
+        if (output.WriteTObject(&window) <= 0 || output.WriteTObject(&reference_shift) <= 0
+            || output.WriteTObject(&bgo_offset) <= 0) {
+            throw std::runtime_error("Cannot write coincidence settings");
+        }
+    }
+}
+
+} // namespace ana

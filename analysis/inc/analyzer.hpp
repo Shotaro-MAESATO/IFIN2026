@@ -5,6 +5,9 @@
 
 namespace ana {
 
+int analyze_wave_run(int run, const std::string& output, bool build_events, int port,
+                     const std::string& address, int verbose);
+
 int follow_wave_files(const std::string& directory, bool build_events, int port, const std::string& address);
 
 int analyze_run(const char* input_path, const char* output_path, const char* lut_path,

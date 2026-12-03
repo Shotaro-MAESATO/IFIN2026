@@ -69,6 +69,7 @@ int main(int argc, char* argv[])
         std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
+    int wave_run = -1;
     bool follow = false;
     bool build_events = false;
     int online_port = 0;
@@ -77,7 +78,12 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        if (argument == "--follow") {
+        if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
+            const std::string number = argv[++i];
+            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), wave_run);
+            if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()
+                || wave_run < 0 || wave_run > 9999) return usage();
+        } else if (argument == "--follow") {
             follow = true;
         } else if (argument == "-b" && !build_events) {
             build_events = true;
@@ -119,6 +125,11 @@ int main(int argc, char* argv[])
     try {
         if (online_port != 0 && (online_address.empty() || online_address == "auto")) {
             online_address = detect_lan_address();
+        }
+        if (wave_run >= 0) {
+            if (follow || !online_port || paths.size() != 1) return usage();
+            return ana::analyze_wave_run(wave_run, paths.front(), build_events, online_port,
+                                         online_address, verbose_level);
         }
         if (follow) {
             if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {

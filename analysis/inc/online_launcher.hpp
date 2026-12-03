@@ -50,18 +50,11 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
     const auto bind_option = *bind_address
         ? " --bind " + quote_shell_argument(bind_address) : std::string();
     std::string input_argument = quote_shell_argument(input);
-    std::string preparation;
     if (wave_input) {
         fs::create_directories(directory / "rootfile");
-        // Keep the merged input until the analyzer and its HTTP server exit.
-        preparation = "set -e; wave_stage=$(mktemp -d rootfile/.online-wave.XXXXXX); "
-            "trap 'rm -f -- \"$wave_stage/wave.root\"; rmdir -- \"$wave_stage\"' EXIT; "
-            "root -l -b -q \"tool/prepare_wave.C(" + std::to_string(run_number)
-            + ",\\\"$wave_stage/wave.root\\\")\"; ";
-        input_argument = "\"$wave_stage/wave.root\"";
+        input_argument = "--wave-run " + std::to_string(run_number);
     }
-    const auto command = "cd " + quote_shell_argument(directory.string()) + " && "
-        + preparation + "./analyzer "
+    const auto command = "cd " + quote_shell_argument(directory.string()) + " && ./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
         + " --verbose " + std::to_string(verbose_level) + " "
         + input_argument + " " + quote_shell_argument(output);

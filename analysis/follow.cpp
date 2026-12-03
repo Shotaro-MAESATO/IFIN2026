@@ -1,3 +1,4 @@
+#include "inc/analysis_output.hpp"
 #include "inc/wave_splits.hpp"
 #include "inc/analyzer.hpp"
 #include "inc/detector_type.hpp"
@@ -27,7 +28,7 @@ struct Signal {
     TimedHit time;
     DetectorAddress address;
     UShort_t adc;
-    ULong64_t amax;
+    ULong64_t info[4];
     std::vector<short> waveform;
 };
 
@@ -153,7 +154,7 @@ public:
                 if (type == DetectorType::BGO) corrected -= bgo_minus_labr_offset_ns;
                 if (type == DetectorType::ReferenceSignal) corrected -= reference_time_advance_ns;
             }
-            Signal signal{{signal_count++, module, channel, ts, corrected, trigger}, detector, adc, info[0], {}};
+            Signal signal{{signal_count++, module, channel, ts, corrected, trigger}, detector, adc, {info[0], info[1], info[2], info[3]}, {}};
             if (type == DetectorType::Silicon || type == DetectorType::ReferenceSignal) {
                 signal.waveform = waveform->read(row);
             }
@@ -162,10 +163,32 @@ public:
             } else {
                 clear_event();
                 analyze(signal);
+                if (output_tree) {
+                    reference.finalize_event(false);
+                    fill_output();
+                }
             }
         }
         tree->ResetBranchAddresses();
     }
+
+    void attach_output(TTree& tree, bool verbose)
+    {
+        output_tree = &tree;
+        if (build && !tree.Branch("trigger_index", &trigger_index, "trigger_index/I"))
+            throw std::runtime_error("Cannot create trigger index branch");
+        silicon.add_branches(tree, verbose);
+        labr.add_branches(tree);
+        bgo.add_branches(tree);
+        reference.add_branches(tree, verbose);
+    }
+
+    void write_histograms(TFile& file)
+    {
+        write_analysis_histograms(file, beam, silicon, labr, bgo, reference, builder.get());
+    }
+
+    void display_results() { monitor.wait_for_interrupt(signal_count); }
 
     void finish()
     {
@@ -211,10 +234,15 @@ private:
         bgo.clear_event();
     }
 
+    void fill_output()
+    {
+        if (output_tree && output_tree->Fill() < 0) throw std::runtime_error("Cannot write output event");
+    }
+
     void analyze(const Signal& signal)
     {
         const auto& h = signal.time;
-        const ULong64_t info[4]{signal.amax, 0, 0, 0};
+        const auto& info = signal.info;
         switch (static_cast<DetectorType>(signal.address.detector_type)) {
         case DetectorType::Silicon:
             silicon.analyze(signal.address, h, signal.adc, info, signal.waveform);
@@ -229,6 +257,7 @@ private:
             reference.analyze(h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.waveform);
             break;
         default:
+            if (output_tree) silicon.store_unhandled_hit(h, signal.adc, info, signal.waveform);
             break;
         }
     }
@@ -269,7 +298,7 @@ private:
     {
         clear_event();
         times.clear();
-        int trigger_index = -1;
+        trigger_index = -1;
         for (const auto& signal : pending) {
             if (signal.time.entry == anchor_entry &&
                 signal.address.detector_type == static_cast<int>(DetectorType::Silicon))
@@ -285,11 +314,14 @@ private:
         if (reference.finalize_event(true)) {
             silicon.fill_time_resolution(reference);
         }
+        fill_output();
         builder->record_coincidence(event_count++, anchor, times, silicon.size(), labr.size(), bgo.size());
         pending.clear();
         anchored = false;
     }
 
+    TTree* output_tree = nullptr;
+    int trigger_index = -1;
     const DetectorLut& lut;
     bool build;
     int reference_module;
@@ -315,6 +347,63 @@ private:
 };
 
 } // namespace
+
+int analyze_wave_run(int run, const std::string& output, bool build_events, int port,
+                     const std::string& address, int verbose)
+{
+    gEnv->SetValue("TFile.Recover", 0);
+    std::set<int> modules;
+    int reference_module = -1;
+    const auto lut = load_all_module_luts("lut/modules.txt", &modules, &reference_module);
+    FollowRun analysis(lut, modules, build_events, port, address, reference_module);
+    const auto files = find_splits("../rawdata/wave");
+    OnlineOutput staging(output.c_str());
+    TFile file(staging.path().c_str(), "CREATE");
+    if (file.IsZombie()) throw std::runtime_error("Cannot create output: " + output);
+    TTree tree("tree", build_events ? "Built coincidence events" : "Individual signals");
+    analysis.attach_output(tree, verbose == 1);
+
+    // Buffer file names during startup alignment, then replay them once in split order.
+    std::vector<std::filesystem::path> startup;
+    bool saw_input = false;
+    for (const auto& [key, path] : files) {
+        if (key.first != run) continue;
+        auto input = open_completed(path);
+        if (!input) {
+            std::cerr << "Skipping incomplete split: " << path << '\n';
+            continue;
+        }
+        saw_input = true;
+        if (analysis.needs_alignment()) {
+            startup.push_back(path);
+            analysis.read(*input, true);
+            if (monitor_interrupted) return 0;
+            if (analysis.needs_alignment()) continue;
+            input.reset();
+            for (const auto& saved : startup) {
+                auto replay = open_completed(saved);
+                if (!replay) throw std::runtime_error("Cannot replay split: " + saved.string());
+                analysis.read(*replay, false);
+                if (monitor_interrupted) return 0;
+            }
+            startup.clear();
+        } else {
+            analysis.read(*input, false);
+            if (monitor_interrupted) return 0;
+        }
+    }
+    if (!saw_input) throw std::runtime_error("No completed splits for run " + std::to_string(run));
+    if (analysis.needs_alignment()) throw std::runtime_error("Insufficient reference signals for alignment");
+    analysis.finish();
+    analysis.write_histograms(file);
+    if (file.WriteTObject(&tree) <= 0) throw std::runtime_error("Cannot write output tree");
+    tree.SetDirectory(nullptr);
+    file.Close();
+    if (file.TestBit(TFile::kWriteError)) throw std::runtime_error("Cannot write output: " + output);
+    staging.publish();
+    analysis.display_results();
+    return 0;
+}
 
 int follow_wave_files(const std::string& directory, bool build_events, int port, const std::string& address)
 {
