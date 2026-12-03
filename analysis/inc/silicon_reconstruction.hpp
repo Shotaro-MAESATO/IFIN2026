@@ -2,6 +2,8 @@
 
 #include <TH1D.h>
 #include <TH2D.h>
+#include <TH2Poly.h>
+#include <memory>
 #include <TProfile.h>
 #include <array>
 #include <vector>
@@ -46,7 +48,7 @@ private:
     TH2D energy_11, energy_21, energy_12, energy_22;
     TH2D junction_fraction, ohmic_fraction;
     TH1D single_energy_difference, timestamp_difference, cfd_difference, outcome, energy;
-    TH2D position;
+    std::unique_ptr<TH2Poly> position;
     TProfile match_success, match_failure;
 };
 

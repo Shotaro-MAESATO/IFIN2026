@@ -100,7 +100,8 @@ Reconstruction::Reconstruction()
       cfd_difference("dt_cfd","J1 O1 with valid CFD;Junction - Ohmic [ns];Events",200,-100,100),
       outcome("status","Silicon reconstruction;Assignment status;Events with silicon",6,-0.5,5.5),
       energy("energy","Reconstructed silicon energy;Ohmic energy [MeV];Particles",1250,0,25),
-      position("position","Reconstructed position (upstream view);x [mm];y [mm]",200,-50,50,200,-50,50),
+      position(detail::make_annular_hist("position", "Reconstructed position (upstream view);x [mm];y [mm]",
+                                         16, 16, true)),
       match_success("si_match_success", "Silicon matching success;;Built events with silicon [%]", 1, 0, 1),
       match_failure("si_match_failure", "Silicon matching failure;;Built events with silicon [%]", 1, 0, 1)
 {
@@ -122,7 +123,7 @@ Reconstruction::Reconstruction()
 std::array<TH1*, 12> Reconstruction::histograms()
 {
     return {&energy_11,&energy_21,&energy_12,&energy_22,&junction_fraction,&ohmic_fraction,
-            &single_energy_difference,&timestamp_difference,&cfd_difference,&outcome,&energy,&position};
+            &single_energy_difference,&timestamp_difference,&cfd_difference,&outcome,&energy,position.get()};
 }
 
 Result Reconstruction::analyze(const std::vector<Strip>& strips)
@@ -180,8 +181,13 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
             if (j.shared() && std::abs(strips[j.first].timestamp_ns - strips[j.second].timestamp_ns)
                                   > junction_neighbor_time_ns) continue;
             if (!(cfd ? cfd_time_ns.contains(dt_fine) : timestamp_ns.contains(dt))) continue;
-            if (!o.shared() && !(j.shared() ? shared_junction_energy_mev : single_energy_mev).contains(de))
-                continue;
+            if (o.shared()) {
+                const double half_width = j.shared() ? j2_o2_half_width_mev : j1_o2_half_width_mev;
+                if (std::abs(de) > half_width) continue;
+            } else {
+                const Gate& gate = j.shared() ? shared_junction_energy_mev : single_energy_mev;
+                if (!gate.contains(de)) continue;
+            }
 
             Mask mask = bit(j.first) | bit(o.first);
             if (j.shared()) mask |= bit(j.second);
@@ -205,7 +211,12 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
         const auto& p = candidates[id].particle;
         result.particles.push_back(p);
         energy.Fill(p.energy_mev);
-        position.Fill(p.radius_mm * std::cos(p.phi_rad), p.radius_mm * std::sin(p.phi_rad));
+        const int sector = strips[p.ohmic].channel;
+        const double weight = p.neighbor < 0 ? 1.0 : 0.5;
+        detail::fill_annular_hit(*position, strips[p.junction].channel, sector, 16, 16, weight);
+        if (p.neighbor >= 0) {
+            detail::fill_annular_hit(*position, strips[p.neighbor].channel, sector, 16, 16, weight);
+        }
     }
     return finish(Status::Unique);
 }

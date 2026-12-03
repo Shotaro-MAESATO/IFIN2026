@@ -39,7 +39,7 @@ inline constexpr std::array<KinematicGate, 4> kinematic_gates{{
     {"7.65", 0.3},
     {"9.65", 0.3},
 }};
-// Category 0: Junction waveform absent. Category 1: Junction waveform present.
+// Category 0: All reconstructed Junction particles. Category 1: Junction waveform present.
 inline constexpr std::array<const char*, 2> waveform_suffix{"", "_with_waveform"};
 using GateFlags = std::array<std::array<bool, kinematic_gates.size()>, waveform_suffix.size()>;
 

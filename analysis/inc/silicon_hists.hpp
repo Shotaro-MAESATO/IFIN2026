@@ -21,11 +21,11 @@ inline double sector_angle(double sector, int sector_count)
 }
 
 inline void fill_annular_hit(TH2Poly& histogram, int ring, int sector,
-                             int ring_count, int sector_count)
+                             int ring_count, int sector_count, double weight = 1.0)
 {
     const double radius = inner_radius + (ring + 0.5) * (outer_radius - inner_radius) / ring_count;
     const double phi = sector_angle(sector + 0.5, sector_count);
-    histogram.Fill(radius * std::cos(phi), radius * std::sin(phi));
+    histogram.Fill(radius * std::cos(phi), radius * std::sin(phi), weight);
 }
 
 inline std::unique_ptr<TH2Poly> make_annular_hist(

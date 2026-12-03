@@ -483,8 +483,6 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
         }
     }
 
-    carbon12_analysis.fill_junction_kinematics(hit.seg, hit.channel, energy, hit.amax,
-                           static_cast<double>(amax_hard), !waveform.empty());
 
     const int detector_channel = (hit.seg - 1) * channels_per_segment + hit.channel;
     hits.hitmap.Fill(detector_channel);
@@ -518,7 +516,6 @@ void SiliconAnalysis::reconstruct_event()
     const auto result = state->reconstruction->analyze(strips);
     output.reco_status = static_cast<int>(result.status);
     for (const auto& particle : result.particles) {
-        // Use waveform and PID observables from the same Ohmic hit as the energy.
         const auto i = output_indices.at(particle.ohmic);
         output.junction_index.push_back(output_indices.at(particle.junction));
         const int neighbor = particle.neighbor < 0 ? -1 : static_cast<int>(output_indices.at(particle.neighbor));
@@ -527,8 +524,18 @@ void SiliconAnalysis::reconstruct_event()
         output.reco_energy.push_back(particle.energy_mev);
         output.radius_mm.push_back(particle.radius_mm);
         output.phi_rad.push_back(particle.phi_rad);
-        state->carbon12_analysis.fill_excitation(particle.radius_mm, particle.phi_rad, particle.energy_mev,
-            output.amax[i], output.amax_hard[i][0], !output.waveform[i].empty());
+        const auto junction = output_indices.at(particle.junction);
+        double junction_energy = output.energy[junction];
+        bool has_waveform = !output.waveform[junction].empty();
+        auto leading = junction;
+        if (neighbor >= 0) {
+            junction_energy += output.energy[neighbor];
+            has_waveform = has_waveform || !output.waveform[neighbor].empty();
+            if (output.energy[neighbor] > output.energy[junction]) leading = neighbor;
+        }
+        state->carbon12_analysis.fill_reconstructed_particle(
+            particle.radius_mm, particle.phi_rad, junction_energy,
+            output.amax[leading], output.amax_hard[leading][0], has_waveform);
     }
 }
 

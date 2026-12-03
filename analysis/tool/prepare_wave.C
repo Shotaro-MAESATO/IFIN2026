@@ -9,7 +9,7 @@
 #include <vector>
 
 // Snapshot the completed splits before merging so one event can span two files.
-void prepare_wave(int run, const char* output)
+void prepare_wave(int run, const char* output, unsigned max_files = 0)
 {
     gEnv->SetValue("TFile.Recover", 0);
     std::vector<std::filesystem::path> inputs;
@@ -26,6 +26,7 @@ void prepare_wave(int run, const char* output)
         entries += tree->GetEntries();
         inputs.push_back(path);
         std::cout << "Selected split " << key.second << ": " << path << '\n';
+        if (max_files && inputs.size() == max_files) break;
     }
     if (inputs.empty()) throw std::runtime_error("No completed wave splits for run " + std::to_string(run));
     std::cout << "Analyzing " << inputs.size() << " splits, " << entries << " entries\n";

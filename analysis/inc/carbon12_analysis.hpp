@@ -24,23 +24,23 @@ class Carbon12Analysis {
 public:
     Carbon12Analysis()
         : with_waveform("h_12C_Ex_with_waveform",
-              "^{12}C excitation, Ohmic waveform present;E_{x} [MeV];Reconstructed particles",
+              "^{12}C excitation, Junction waveform present;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
-          without_waveform("h_12C_Ex",
-              "^{12}C excitation, Ohmic waveform absent;E_{x} [MeV];Reconstructed particles",
+          excitation_all("h_12C_Ex",
+              "^{12}C excitation, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
-              "^{12}C kinematics, waveform present;#theta_{lab} [deg];E_{#alpha} [MeV]",
+              "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
               carbon12::theta_bins, carbon12::theta_min_deg, carbon12::theta_max_deg,
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev),
-          kinema_without_waveform("kinema",
-              "^{12}C kinematics, waveform absent;#theta_{lab} [deg];E_{#alpha} [MeV]",
+          kinema_all("kinema",
+              "^{12}C kinematics, reconstructed Junction;#theta_{lab} [deg];E_{#alpha} [MeV]",
               carbon12::theta_bins, carbon12::theta_min_deg, carbon12::theta_max_deg,
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
         with_waveform.SetDirectory(nullptr);
-        without_waveform.SetDirectory(nullptr);
-        for (auto* histogram : {&kinema_with_waveform, &kinema_without_waveform}) {
+        excitation_all.SetDirectory(nullptr);
+        for (auto* histogram : {&kinema_with_waveform, &kinema_all}) {
             histogram->SetDirectory(nullptr);
             histogram->SetOption("COLZ");
             histogram->SetStats(false);
@@ -82,35 +82,25 @@ public:
             / (std::sqrt(missing_mass_squared) + carbon12::carbon_mass_mev);
     }
 
-    void fill_excitation(double radius_mm, double phi_rad, double energy, double soft_amax, double hard_amax,
-                         bool has_waveform)
-    {
-        const double excitation = excitation_energy(reaction_radius_mm(radius_mm, phi_rad), energy);
-        if (!std::isfinite(excitation)
-            || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
-        auto& histogram = has_waveform ? with_waveform : without_waveform;
-        histogram.Fill(excitation);
-    }
-
-    void fill_junction_kinematics(int segment, int strip, double energy, double soft_amax,
+    void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
                                   double hard_amax, bool has_waveform)
     {
-        if (segment < 1 || segment > 4 || strip < 0 || strip >= 16) return;
-        const double radius = detail::inner_radius
-            + (strip + 0.5) * (detail::outer_radius - detail::inner_radius) / 16.0;
-        // A Junction hit alone identifies a quadrant, so use its center azimuth.
-        const double phi = detail::sector_angle(segment - 0.5, 4);
         const double transverse = reaction_radius_mm(radius, phi);
-        if (!std::isfinite(excitation_energy(transverse, energy))
+        const double excitation = excitation_energy(transverse, energy);
+        if (!std::isfinite(excitation)
             || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
+        excitation_all.Fill(excitation);
+        if (has_waveform) with_waveform.Fill(excitation);
         const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
-        auto& kinema = has_waveform ? kinema_with_waveform : kinema_without_waveform;
-        kinema.Fill(theta, energy);
+        kinema_all.Fill(theta, energy);
+        if (has_waveform) kinema_with_waveform.Fill(theta, energy);
         if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
         for (size_t i = 0; i < curves.size(); ++i) {
             const double delta = energy - curves[i]->Eval(theta);
-            if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev)
-                event_gates[has_waveform ? 1 : 0][i] = true;
+            if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev) {
+                event_gates[0][i] = true;
+                if (has_waveform) event_gates[1][i] = true;
+            }
         }
     }
 
@@ -121,9 +111,9 @@ public:
     void visit_histograms(Visitor visit)
     {
         visit("analysis", with_waveform);
-        visit("analysis", without_waveform);
+        visit("analysis", excitation_all);
         visit("analysis", kinema_with_waveform);
-        visit("analysis", kinema_without_waveform);
+        visit("analysis", kinema_all);
     }
 
 private:
@@ -178,7 +168,7 @@ private:
             graph->SetPoint(graph->GetN(), carbon12::theta_max_deg, full.Eval(carbon12::theta_max_deg));
             const std::string label = state == 0 ? "g.s." : std::string("E_{x} = ") + gates[state].state + " MeV";
             graph->SetBit(TGraph::kIsSortedX);
-            if (&histogram == &kinema_without_waveform) curves[state] = graph.get();
+            if (&histogram == &kinema_all) curves[state] = graph.get();
             legend->AddEntry(graph.get(), label.c_str(), "l");
             histogram.GetListOfFunctions()->Add(graph.release(), "L SAME");
         }
@@ -186,9 +176,9 @@ private:
     }
 
     TH1D with_waveform;
-    TH1D without_waveform;
+    TH1D excitation_all;
     TH2D kinema_with_waveform;
-    TH2D kinema_without_waveform;
+    TH2D kinema_all;
 };
 
 } // namespace ana
