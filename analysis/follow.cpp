@@ -409,7 +409,7 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     file.Close();
     if (file.TestBit(TFile::kWriteError)) throw std::runtime_error("Cannot write output: " + output);
     staging.publish();
-    analysis.display_results();
+    // analysis.display_results();
     return 0;
 }
 
