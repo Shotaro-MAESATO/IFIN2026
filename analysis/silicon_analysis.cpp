@@ -1,3 +1,6 @@
+// Uncomment to compute adc_fir for silicon waveforms. Disabled hits store NaN.
+// #define IFIN_ENABLE_SILICON_FIR
+
 #include "inc/carbon12_analysis.hpp"
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
@@ -7,7 +10,9 @@
 #include "inc/event_builder.hpp"
 #include "inc/reference_analysis.hpp"
 #include "reference_signal.hpp"
+#ifdef IFIN_ENABLE_SILICON_FIR
 #include "inc/filter/LPF_f15_N401.hpp"
+#endif
 
 #include <TDirectory.h>
 #include <TH1I.h>
@@ -454,7 +459,9 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
         auto smoothed = waveform_analyzer.applyMovingFilter(baseline_subtracted);
         hit.timing_cfd = waveform_analyzer.extractCfdTiming(
             smoothed, output.save_processed_waveforms ? &hit.cfd_signal : nullptr);
+#ifdef IFIN_ENABLE_SILICON_FIR
         hit.adc_fir = waveform_analyzer.extractADCbyFIR(baseline_subtracted, LPF_f15_N401_par);
+#endif
         hit.amax = waveform_analyzer.extractAmax(baseline_subtracted);
         if (output.save_processed_waveforms) {
             hit.baseline_subtracted = std::move(baseline_subtracted);
