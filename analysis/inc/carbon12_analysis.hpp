@@ -21,6 +21,27 @@
 namespace ana {
 
 class Carbon12Analysis {
+    static constexpr int rings = carbon12::junction_ring_count;
+    static constexpr double pitch_mm = (detail::outer_radius - detail::inner_radius) / rings;
+
+    static double angle_deg(double radius)
+    {
+        return std::atan2(radius, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
+    }
+
+    static std::array<double, rings + 1> angle_edges()
+    {
+        std::array<double, rings + 1> edges{};
+        for (int i = 0; i <= rings; ++i) {
+            edges[i] = angle_deg(detail::inner_radius + i * pitch_mm);
+        }
+        // All azimuths share one axis. Include the displaced detector at both edges.
+        const double offset = std::hypot(carbon12::detector_x_mm, carbon12::detector_y_mm);
+        edges.front() = angle_deg(std::max(0.0, detail::inner_radius - offset));
+        edges.back() = angle_deg(detail::outer_radius + offset);
+        return edges;
+    }
+
 public:
     Carbon12Analysis()
         : with_waveform("h_12C_Ex_with_waveform",
@@ -31,11 +52,11 @@ public:
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
-              carbon12::theta_bins, carbon12::theta_min_deg, carbon12::theta_max_deg,
+              rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev),
           kinema_all("kinema",
               "^{12}C kinematics, reconstructed Junction;#theta_{lab} [deg];E_{#alpha} [MeV]",
-              carbon12::theta_bins, carbon12::theta_min_deg, carbon12::theta_max_deg,
+              rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
         with_waveform.SetDirectory(nullptr);
@@ -83,7 +104,7 @@ public:
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
-                                  double hard_amax, bool has_waveform)
+                                  double hard_amax, bool has_waveform, int display_strip)
     {
         const double transverse = reaction_radius_mm(radius, phi);
         const double excitation = excitation_energy(transverse, energy);
@@ -92,8 +113,11 @@ public:
         excitation_all.Fill(excitation);
         if (has_waveform) with_waveform.Fill(excitation);
         const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
-        kinema_all.Fill(theta, energy);
-        if (has_waveform) kinema_with_waveform.Fill(theta, energy);
+        // For shared hits, plot the center of the strip with the larger deposit.
+        const double display_radius = detail::inner_radius + (display_strip + 0.5) * pitch_mm;
+        const double display_theta = angle_deg(reaction_radius_mm(display_radius, phi));
+        kinema_all.Fill(display_theta, energy);
+        if (has_waveform) kinema_with_waveform.Fill(display_theta, energy);
         if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
         for (size_t i = 0; i < curves.size(); ++i) {
             const double delta = energy - curves[i]->Eval(theta);

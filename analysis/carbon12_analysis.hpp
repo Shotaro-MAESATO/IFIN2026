@@ -9,8 +9,9 @@ namespace ana::carbon12 {
 inline constexpr double beam_energy_mev = 25.0;
 // Silicon center relative to the reaction point. Upstream view: +x right, +y up.
 // Positive z is downstream; the silicon plane is perpendicular to the beam.
-inline constexpr double detector_x_mm = 0.0;
-inline constexpr double detector_y_mm = 0.0;
+// Provisional offset fitted to the 4.44 MeV peak in run0116, split 0000.
+inline constexpr double detector_x_mm = 1.33;
+inline constexpr double detector_y_mm = -1.63;
 inline constexpr double detector_z_mm = 40.0;
 inline constexpr double alpha_mass_mev = 3727.379;
 inline constexpr double carbon_mass_mev = 11174.862;
@@ -21,7 +22,7 @@ inline constexpr double excitation_min_mev = -5.0;
 inline constexpr double excitation_max_mev = 25.0;
 
 // Kinematics axes: laboratory angle in degrees and scattered-alpha energy in MeV.
-inline constexpr int theta_bins = 200;
+inline constexpr int junction_ring_count = 16;
 inline constexpr double theta_min_deg = 30.0;
 inline constexpr double theta_max_deg = 50.0;
 inline constexpr int kinetic_energy_bins = 500;

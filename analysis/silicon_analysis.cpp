@@ -535,7 +535,7 @@ void SiliconAnalysis::reconstruct_event()
         }
         state->carbon12_analysis.fill_reconstructed_particle(
             particle.radius_mm, particle.phi_rad, junction_energy,
-            output.amax[leading], output.amax_hard[leading][0], has_waveform);
+            output.amax[leading], output.amax_hard[leading][0], has_waveform, output.strip[leading]);
     }
 }
 
