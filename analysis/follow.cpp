@@ -48,6 +48,7 @@ public:
               "calib/labr/param/run0067_run0076/calib_param.txt"),
           bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
     {
+        monitor.register_beam(beam);
         if (build) {
             event_trigger.validate();
             for (const auto& [key, detector] : lut) {
@@ -113,10 +114,19 @@ public:
         const auto count = tree->GetEntries();
         const auto phase = std::string(alignment ? "Aligning " : "Analyzing ") + file.GetName();
         std::cerr << phase << " (" << count << " entries)\n";
+        auto& beam_rows = beam_rows_by_file[file.GetName()];
         for (Long64_t row = 0; row < count && !monitor_interrupted; ++row) {
             if (row % 2048 == 0) monitor.update(phase.c_str(), row, count);
             if (tree->GetEntry(row) <= 0 || !std::isfinite(ts)) {
                 throw std::runtime_error("Invalid wave entry " + std::to_string(row) + " in " + file.GetName());
+            }
+            const auto mapped = lut.find({module, channel});
+            const bool current = mapped != lut.end()
+                && mapped->second.detector_type == static_cast<int>(DetectorType::Current);
+            // Startup splits may be replayed after alignment. Count each row once.
+            if (row >= beam_rows) {
+                beam.observe(ts, current);
+                beam_rows = row + 1;
             }
             if (alignment) {
                 auto selected = ref_channels.find(module);
@@ -131,7 +141,7 @@ public:
                 continue;
             }
 
-            const auto mapped = lut.find({module, channel});
+            if (current) continue;
             if (mapped == lut.end() || mapped->second.detector_type < 0) continue;
             const auto& detector = mapped->second;
             const auto type = static_cast<DetectorType>(detector.detector_type);
@@ -287,6 +297,8 @@ private:
     ReferenceAnalysis reference;
     ScintillatorAnalysis labr, bgo;
     std::unique_ptr<EventBuilder> builder;
+    BeamMonitor beam;
+    std::map<std::string, Long64_t> beam_rows_by_file;
     OnlineMonitor monitor;
     std::map<int, int> ref_channels;
     ModuleBuffers sample;

@@ -1,3 +1,4 @@
+#include "beam_monitor.hpp"
 #pragma once
 
 #include "event_builder.hpp"
@@ -95,6 +96,13 @@ public:
         }
         service_requests();
         next_update = now + std::chrono::milliseconds(100);
+    }
+
+    void register_beam(BeamMonitor& beam)
+    {
+        beam.visit([&](TH1& hist) {
+            if (!server.Register("beam", &hist)) throw std::runtime_error("Cannot register beam histogram");
+        });
     }
 
     void register_event_build_histograms(ana::EventBuilder& builder)

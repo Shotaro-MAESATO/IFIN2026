@@ -172,10 +172,12 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     ScintillatorAnalysis labr_analysis("ROSPHERE", "labr", scintillator_ids, build_events,
         "calib/labr/param/run0067_run0076/calib_param.txt");
     ScintillatorAnalysis bgo_analysis("BGO", "bgo", scintillator_ids);
+    BeamMonitor beam;
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
         monitor = std::make_unique<OnlineMonitor>(online_port, online_address, build_events, silicon_analysis,
                                                   reference_analysis, labr_analysis, bgo_analysis);
+        monitor->register_beam(beam);
     }
     tree->SetBranchStatus("*", false);
     for (const auto* leaf : {static_cast<const TLeaf*>(module),
@@ -209,6 +211,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
         const int module_number = static_cast<int>(module->GetValue());
         const int channel_number = static_cast<int>(module_channel->GetValue());
         const auto address = ana::find_detector_address(lut, module_number, channel_number);
+        const bool current = address && address->detector_type == static_cast<int>(DetectorType::Current);
+        beam.observe(timestamp->GetValue(), current);
+        if (current) continue;
         if (!address || address->detector_type < 0) {
             continue;
         }
@@ -373,6 +378,10 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     }
     std::cerr << "Writing ROOT output: " << output_path << '\n';
     make_directory(output, "analysis");
+    auto& beam_directory = make_directory(output, "beam");
+    beam.visit([&](TH1& hist) {
+        if (beam_directory.WriteTObject(&hist) <= 0) throw std::runtime_error("Cannot write beam histogram");
+    });
     silicon_analysis.write(output);
     labr_analysis.write(output);
     bgo_analysis.write(output);
