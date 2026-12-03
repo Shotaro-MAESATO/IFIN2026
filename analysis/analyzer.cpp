@@ -51,6 +51,7 @@ public:
 
     void update(Long64_t processed)
     {
+        ana::check_interrupt();
         if (processed == total || (total > 0 && processed >= (next_percent * total + 99) / 100)) {
             const auto percent = total > 0 ? 100 * processed / total : 100;
             std::cerr << phase << ": " << processed << '/' << total << " (" << percent << "%)\n";
@@ -246,94 +247,98 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                                               : "Analyzing individual signals";
     Progress analysis_progress(analysis_phase, static_cast<Long64_t>(timed_hits.size()));
     std::size_t event_number = 0;
-    for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
-        silicon_analysis.clear_event();
-        labr_analysis.clear_event();
-        bgo_analysis.clear_event();
-        reference_analysis.clear_event();
-        trigger_index = -1;
-        const int packed_anchor = event_builder
-            ? event_builder->trigger_index(event_number) : -1;
-        const std::size_t end = event_builder ? event_builder->event_end(event_number) : first + 1;
-        for (std::size_t index = first; index < end; ++index) {
-            const auto& raw = timed_hits[index];
-            const auto& address = lut.at({raw.module, raw.channel});
-            const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
-            const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::BGO;
-            if (adc->GetBranch()->GetEntry(raw.entry) <= 0
-                || (!is_scintillator && user_info_branch->GetEntry(raw.entry) <= 0)) {
-                throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
+    try {
+        for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
+            silicon_analysis.clear_event();
+            labr_analysis.clear_event();
+            bgo_analysis.clear_event();
+            reference_analysis.clear_event();
+            trigger_index = -1;
+            const int packed_anchor = event_builder
+                ? event_builder->trigger_index(event_number) : -1;
+            const std::size_t end = event_builder ? event_builder->event_end(event_number) : first + 1;
+            for (std::size_t index = first; index < end; ++index) {
+                const auto& raw = timed_hits[index];
+                const auto& address = lut.at({raw.module, raw.channel});
+                const auto detector_type = static_cast<ana::DetectorType>(address.detector_type);
+                const bool is_scintillator = detector_type == DetectorType::LaBr || detector_type == DetectorType::BGO;
+                if (adc->GetBranch()->GetEntry(raw.entry) <= 0
+                    || (!is_scintillator && user_info_branch->GetEntry(raw.entry) <= 0)) {
+                    throw std::runtime_error("Cannot read hit payload for entry " + std::to_string(raw.entry));
+                }
+                const auto adc_value = static_cast<UShort_t>(adc->GetValue());
+                const bool is_reference = detector_type == DetectorType::ReferenceSignal;
+                if (packed_anchor >= 0 && !is_scintillator && !is_reference
+                    && index - first == static_cast<std::size_t>(packed_anchor)) {
+                    trigger_index = silicon_analysis.stored_hit_count();
+                }
+                switch (detector_type) {
+                case DetectorType::Silicon:
+                    silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
+                    break;
+                case DetectorType::LaBr:
+                    labr_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
+                                          raw.timestamp_ns, raw.corrected_ns, adc_value);
+                    break;
+                case DetectorType::ReferenceSignal:
+                    reference_analysis.analyze(raw.module, raw.channel, raw.timestamp_ns,
+                                               raw.corrected_ns, waveform.read(raw.entry));
+                    break;
+                case DetectorType::BGO:
+                    bgo_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
+                                         raw.timestamp_ns, raw.corrected_ns, adc_value);
+                    break;
+                case DetectorType::Unclassified:
+                default:
+                    silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, waveform.read(raw.entry));
+                    break;
+                }
             }
-            const auto adc_value = static_cast<UShort_t>(adc->GetValue());
-            const bool is_reference = detector_type == DetectorType::ReferenceSignal;
-            if (packed_anchor >= 0 && !is_scintillator && !is_reference
-                && index - first == static_cast<std::size_t>(packed_anchor)) {
-                trigger_index = silicon_analysis.stored_hit_count();
-            }
-            switch (detector_type) {
-            case DetectorType::Silicon:
-                silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
-                break;
-            case DetectorType::LaBr:
-                labr_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
-                                      raw.timestamp_ns, raw.corrected_ns, adc_value);
-                break;
-            case DetectorType::ReferenceSignal:
-                reference_analysis.analyze(raw.module, raw.channel, raw.timestamp_ns,
-                                           raw.corrected_ns, waveform.read(raw.entry));
-                break;
-            case DetectorType::BGO:
-                bgo_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
-                                     raw.timestamp_ns, raw.corrected_ns, adc_value);
-                break;
-            case DetectorType::Unclassified:
-            default:
-                silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, waveform.read(raw.entry));
-                break;
-            }
-        }
 
-        if (build_events) {
-            silicon_analysis.fill_ohmic_trigger_timing(trigger_index);
-            labr_analysis.fill_reference_timing(reference_analysis);
-            silicon_analysis.reconstruct_event();
-            labr_analysis.fill_kinema_spectra(silicon_analysis.kinematic_gates());
-            labr_analysis.match_bgo(bgo_analysis);
-        }
+            if (build_events) {
+                silicon_analysis.fill_ohmic_trigger_timing(trigger_index);
+                labr_analysis.fill_reference_timing(reference_analysis);
+                silicon_analysis.reconstruct_event();
+                labr_analysis.fill_kinema_spectra(silicon_analysis.kinematic_gates());
+                labr_analysis.match_bgo(bgo_analysis);
+            }
 
-        const bool ref_all1 = reference_analysis.finalize_event(build_events);
-        if (build_events && ref_all1) {
-            silicon_analysis.fill_time_resolution(reference_analysis);
-        }
+            const bool ref_all1 = reference_analysis.finalize_event(build_events);
+            if (build_events && ref_all1) {
+                silicon_analysis.fill_time_resolution(reference_analysis);
+            }
 
-        const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0
-            || bgo_analysis.size() > 0;
-        const bool has_standalone_reference = !build_events && timed_hits[first].is_reference;
-        if (event_builder || has_output_hits || has_standalone_reference) {
-            if (output_tree.Fill() < 0) {
-                throw std::runtime_error("Cannot write output event");
+            const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0
+                || bgo_analysis.size() > 0;
+            const bool has_standalone_reference = !build_events && timed_hits[first].is_reference;
+            if (event_builder || has_output_hits || has_standalone_reference) {
+                if (output_tree.Fill() < 0) {
+                    throw std::runtime_error("Cannot write output event");
+                }
+            }
+            if (event_builder) {
+                event_builder->record_event(event_number, first, end, silicon_analysis.size(),
+                                            labr_analysis.size(), bgo_analysis.size());
+            }
+            first = end;
+            analysis_progress.update(static_cast<Long64_t>(first));
+            if (monitor) {
+                monitor->update("Analyzing signals", first, timed_hits.size());
             }
         }
-        if (event_builder) {
-            event_builder->record_event(event_number, first, end, silicon_analysis.size(),
-                                        labr_analysis.size(), bgo_analysis.size());
-        }
-        first = end;
-        analysis_progress.update(static_cast<Long64_t>(first));
-        if (monitor) {
-            monitor->update("Analyzing signals", first, timed_hits.size());
-        }
+    } catch (const AnalysisInterrupted&) {
+        std::cerr << "Saving completed events: " << output_tree.GetEntries() << '\n';
     }
 
     reference_analysis.print_summary(build_events);
 
-    if (timed_hits.empty()) {
+    if (timed_hits.empty() && !analysis_interrupted) {
         analysis_progress.update(0);
     }
     std::cerr << "Writing ROOT output: " << output_path << '\n';
     write_analysis_histograms(output, beam, silicon_analysis, labr_analysis, bgo_analysis,
                               reference_analysis, event_builder.get());
-    if (monitor) {
+    if (monitor && !analysis_interrupted) {
         monitor->update("Writing ROOT output", timed_hits.size(), timed_hits.size(), true);
     }
     if (output.WriteTObject(&output_tree) <= 0) {

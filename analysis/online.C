@@ -5,7 +5,7 @@
 void online(int run_number = 20, bool build_events = false, int port = 5955,
             const char* output_path = "", const char* bind_address = "", int verbose_level = 0)
 {
-    ana_online::run(run_number, build_events, port, output_path, bind_address, verbose_level, false);
+    ana_online::run(run_number, build_events, port, output_path, bind_address, verbose_level, true);
 }
 
 // .x online.C("follow", true, 5955)

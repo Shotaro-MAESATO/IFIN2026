@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Run from the analysis directory. Build manually before running:
 #   make analyzer
-#   ./ana.sh 0020     # Analyze individual signals from data/run0020.root.
-#   ./ana.sh 0020 -b  # Build coincidence events from data/run0020.root.
+#   ./ana.sh 0020     # Analyze individual signals from completed wave splits.
+#   ./ana.sh 0020 -b  # Build coincidence events from completed wave splits.
 #   ./ana.sh 0020 -b --verbose 1  # Save processed waveforms.
 #   ./ana.sh 0077 --wave -b  # Analyze completed wave splits together.
 #   ./ana.sh 0077 --wave -b -n 3  # Use at most the first three completed splits.
+#   ./ana.sh 0020 --raw  # Read data/run0020.root instead.
 # Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
 
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s run_num [--wave [-n N|--max-files N]] [-b] [--verbose 0|1]\n' "$0" >&2
+    printf 'Usage: %s run_num [--wave|--raw] [-n N|--max-files N] [-b] [--verbose 0|1]\n' "$0" >&2
     exit 1
 }
 
@@ -27,13 +28,17 @@ fi
 [[ "$run_number" =~ ^[0-9]{1,4}$ ]] || usage
 
 max_files=0
-wave=false
+wave=true
 build_events=false
 verbose_level=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --wave)
             wave=true
+            shift
+            ;;
+        --raw)
+            wave=false
             shift
             ;;
         -n|--max-files)
@@ -89,6 +94,8 @@ if [[ "$wave" == true ]]; then
     root -l -b -q "tool/prepare_wave.C($((10#$run_id)),\"$input\",$max_files)"
 fi
 
+# Let the foreground analyzer finalize its ROOT file on terminal interrupt.
+trap ':' INT
 if [[ "$build_events" == true ]]; then
     ./analyzer -b --verbose "$verbose_level" "$input" "$staged_output"
 else

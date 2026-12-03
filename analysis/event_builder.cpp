@@ -1,3 +1,4 @@
+#include "inc/analysis_interrupt.hpp"
 #include "event_trigger.hpp"
 #include "inc/event_builder.hpp"
 
@@ -93,6 +94,7 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
             result.before->Reset();
             std::vector<double> differences;
             for (const auto& hit : hits) {
+            ana::check_interrupt();
                 if (hit.entry >= sample_entries) {
                     break;
                 }
@@ -160,6 +162,7 @@ std::vector<TimedHit> merge_module_hits(const ModuleBuffers& buffers)
         merged.insert(merged.end(), hits.begin(), hits.end());
     }
     std::sort(merged.begin(), merged.end(), [](const TimedHit& left, const TimedHit& right) {
+            ana::check_interrupt();
         return std::tie(left.corrected_ns, left.entry) < std::tie(right.corrected_ns, right.entry);
     });
     return merged;
@@ -172,6 +175,7 @@ void group_around_triggers(std::vector<TimedHit>& hits, const EventTriggerConfig
     packed_hits.reserve(hits.size());
     std::size_t first_unused = 0;
     for (std::size_t anchor = 0; anchor < hits.size();) {
+            ana::check_interrupt();
         if (!hits[anchor].is_trigger) {
             ++anchor;
             continue;
@@ -369,6 +373,7 @@ void EventBuilder::record_coincidence(std::size_t event_number, double trigger_t
     state->histograms->labr_multiplicity.Fill(labr);
     state->histograms->bgo_multiplicity.Fill(bgo);
     for (const auto& hit : hits) {
+            ana::check_interrupt();
         state->histograms->trigger_time_vs_event.Fill(event_number, hit.corrected_ns - trigger_time);
     }
 }

@@ -13,7 +13,7 @@
 #include <TSystem.h>
 
 #include <chrono>
-#include <csignal>
+#include "analysis_interrupt.hpp"
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -28,13 +28,6 @@ inline std::string online_event_build_directory(const std::string& coin_director
 {
     return std::string("build_stats")
         + coin_directory.substr(std::string_view("coin").size());
-}
-
-inline volatile std::sig_atomic_t monitor_interrupted = 0;
-
-inline void stop_monitor(int)
-{
-    monitor_interrupted = 1;
 }
 
 class OnlineMonitor {
@@ -73,23 +66,13 @@ public:
                 "[Objects/ROSPHERE/A/adc/labr_adc_A1,Objects/BGO/A/adc/bgo_adc_A1,"
                 "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction]");
         }
-        monitor_interrupted = 0;
-        previous_handler = std::signal(SIGINT, stop_monitor);
+        std::signal(SIGINT, interrupt_analysis);
         std::cerr << "Online monitor: " << url << '\n';
-    }
-
-    ~OnlineMonitor()
-    {
-        if (previous_handler != SIG_ERR) {
-            std::signal(SIGINT, previous_handler);
-        }
     }
 
     void update(const char* phase, Long64_t processed, Long64_t total, bool force = false)
     {
-        if (monitor_interrupted) {
-            throw std::runtime_error("Analysis interrupted");
-        }
+        check_interrupt();
         const auto now = std::chrono::steady_clock::now();
         if (!force && now < next_update) {
             return;
@@ -142,7 +125,7 @@ public:
     void wait_for_interrupt(Long64_t processed)
     {
         std::cerr << "Analysis complete. Monitor remains available until Ctrl-C.\n";
-        while (!monitor_interrupted) {
+        while (!analysis_interrupted) {
             service_requests();
             gSystem->Sleep(100);
         }
@@ -201,7 +184,6 @@ private:
     THttpServer server;
     std::string url;
     std::chrono::steady_clock::time_point next_update{};
-    void (*previous_handler)(int) = SIG_ERR;
 };
 
 } // namespace ana

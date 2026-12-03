@@ -74,7 +74,7 @@ public:
 
     void wait(const std::string& message)
     {
-        for (int tick = 0; tick < 10 && !monitor_interrupted; ++tick) {
+        for (int tick = 0; tick < 10 && !analysis_interrupted; ++tick) {
             monitor.update(message.c_str(), 0, 0);
             gSystem->Sleep(100);
         }
@@ -116,7 +116,7 @@ public:
         const auto phase = std::string(alignment ? "Aligning " : "Analyzing ") + file.GetName();
         std::cerr << phase << " (" << count << " entries)\n";
         auto& beam_rows = beam_rows_by_file[file.GetName()];
-        for (Long64_t row = 0; row < count && !monitor_interrupted; ++row) {
+        for (Long64_t row = 0; row < count && !analysis_interrupted; ++row) {
             if (row % 2048 == 0) monitor.update(phase.c_str(), row, count);
             if (tree->GetEntry(row) <= 0 || !std::isfinite(ts)) {
                 throw std::runtime_error("Invalid wave entry " + std::to_string(row) + " in " + file.GetName());
@@ -193,7 +193,10 @@ public:
     void finish()
     {
         if (!builder) return;
-        while (!queue.empty()) pop_next();
+        while (!queue.empty()) {
+            check_interrupt();
+            pop_next();
+        }
         if (anchored) emit_event();
     }
 
@@ -366,35 +369,39 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     // Buffer file names during startup alignment, then replay them once in split order.
     std::vector<std::filesystem::path> startup;
     bool saw_input = false;
-    for (const auto& [key, path] : files) {
-        if (key.first != run) continue;
-        auto input = open_completed(path);
-        if (!input) {
-            std::cerr << "Skipping incomplete split: " << path << '\n';
-            continue;
-        }
-        saw_input = true;
-        if (analysis.needs_alignment()) {
-            startup.push_back(path);
-            analysis.read(*input, true);
-            if (monitor_interrupted) return 0;
-            if (analysis.needs_alignment()) continue;
-            input.reset();
-            for (const auto& saved : startup) {
-                auto replay = open_completed(saved);
-                if (!replay) throw std::runtime_error("Cannot replay split: " + saved.string());
-                analysis.read(*replay, false);
-                if (monitor_interrupted) return 0;
+    try {
+        for (const auto& [key, path] : files) {
+            if (key.first != run) continue;
+            auto input = open_completed(path);
+            if (!input) {
+                std::cerr << "Skipping incomplete split: " << path << '\n';
+                continue;
             }
-            startup.clear();
-        } else {
-            analysis.read(*input, false);
-            if (monitor_interrupted) return 0;
+            saw_input = true;
+            if (analysis.needs_alignment()) {
+                startup.push_back(path);
+                analysis.read(*input, true);
+                check_interrupt();
+                if (analysis.needs_alignment()) continue;
+                input.reset();
+                for (const auto& saved : startup) {
+                    auto replay = open_completed(saved);
+                    if (!replay) throw std::runtime_error("Cannot replay split: " + saved.string());
+                    analysis.read(*replay, false);
+                    check_interrupt();
+                }
+                startup.clear();
+            } else {
+                analysis.read(*input, false);
+                check_interrupt();
+            }
         }
+        if (!saw_input) throw std::runtime_error("No completed splits for run " + std::to_string(run));
+        if (analysis.needs_alignment()) throw std::runtime_error("Insufficient reference signals for alignment");
+        analysis.finish();
+    } catch (const AnalysisInterrupted&) {
+        std::cerr << "Saving completed events: " << tree.GetEntries() << '\n';
     }
-    if (!saw_input) throw std::runtime_error("No completed splits for run " + std::to_string(run));
-    if (analysis.needs_alignment()) throw std::runtime_error("Insufficient reference signals for alignment");
-    analysis.finish();
     analysis.write_histograms(file);
     if (file.WriteTObject(&tree) <= 0) throw std::runtime_error("Cannot write output tree");
     tree.SetDirectory(nullptr);
@@ -416,7 +423,7 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
     while (true) {
         FollowRun analysis(lut, modules, build_events, port, address, reference_module);
         int split = 0;
-        while (!monitor_interrupted) {
+        while (!analysis_interrupted) {
             auto files = find_splits(directory);
             if (run < 0 && !files.empty()) run = files.rbegin()->first.first;
             auto next = files.find({run, split});
@@ -446,7 +453,7 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
             analysis.wait(run < 0 ? "Waiting for first wave file"
                 : phase + std::string("run ") + std::to_string(run) + " split " + std::to_string(split));
         }
-        if (monitor_interrupted) return 0;
+        if (analysis_interrupted) return 0;
     }
 }
 

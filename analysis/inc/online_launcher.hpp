@@ -54,11 +54,12 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
         fs::create_directories(directory / "rootfile");
         input_argument = "--wave-run " + std::to_string(run_number);
     }
-    const auto command = "cd " + quote_shell_argument(directory.string()) + " && ./analyzer "
+    const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
         + " --verbose " + std::to_string(verbose_level) + " "
         + input_argument + " " + quote_shell_argument(output);
-    if (gSystem->Exec(command.c_str()) != 0) {
+    const int status = gSystem->Exec(command.c_str());
+    if (status != 0 && status != 130) {
         throw std::runtime_error("Online analyzer stopped with an error");
     }
 }
@@ -78,7 +79,8 @@ inline void follow(const char* mode, bool build_events = false, int port = 5955,
         + (build_events ? " -b" : "")
         + (*bind_address ? " --bind " + quote_shell_argument(bind_address) : "")
         + " " + quote_shell_argument(wave_directory);
-    if (gSystem->Exec(command.c_str()) != 0) {
+    const int status = gSystem->Exec(command.c_str());
+    if (status != 0 && status != 130) {
         throw std::runtime_error("Follow analyzer stopped with an error");
     }
 }

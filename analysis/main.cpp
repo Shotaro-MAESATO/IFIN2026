@@ -1,4 +1,5 @@
 #include "inc/analyzer.hpp"
+#include "inc/analysis_interrupt.hpp"
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -63,6 +64,7 @@ std::string detect_lan_address()
 
 int main(int argc, char* argv[])
 {
+    std::signal(SIGINT, ana::interrupt_analysis);
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
                   << " [-b] [--verbose 0|1] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
@@ -161,6 +163,7 @@ int main(int argc, char* argv[])
         return ana::analyze_run(input_path, output_path.c_str(), lut_path, build_events,
                                 alignment_entries, online_port, online_address, verbose_level);
     } catch (const std::exception& error) {
+        if (ana::analysis_interrupted) return 130;
         std::cerr << error.what() << '\n';
         return 1;
     }
