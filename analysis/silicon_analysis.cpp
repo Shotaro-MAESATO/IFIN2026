@@ -586,7 +586,7 @@ void SiliconAnalysis::reconstruct_event()
             if (output.energy[neighbor] > output.energy[junction]) leading = neighbor;
         }
         const bool alpha = state->carbon12_analysis.accepts_alpha(
-            output.segment[leading], output.strip[leading], output.energy[leading], output.amax[leading]);
+            output.segment[leading], output.strip[leading], output.energy[leading], output.amax[leading], output.amax_hard[leading][0]);
         output.alpha_gate.push_back(alpha);
         state->carbon12_analysis.fill_reconstructed_particle(
             particle.radius_mm, particle.phi_rad, junction_energy,

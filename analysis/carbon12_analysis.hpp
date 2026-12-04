@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <TCutG.h>
 #include <string>
 
 namespace ana::carbon12 {
@@ -51,12 +53,15 @@ inline constexpr std::array<KinematicGate, 4> kinematic_gates{{
 inline constexpr std::array<const char*, 2> waveform_suffix{"", "_with_waveform"};
 using GateFlags = std::array<std::array<bool, kinematic_gates.size()>, waveform_suffix.size()>;
 
-// Replace this body with the desired Amax-versus-energy particle-identification condition.
-// amax_soft is NaN when waveform analysis is unavailable. amax_hard is user_info[0].
-// Apply explicit finite-value checks if the future condition requires soft Amax.
-inline bool accepts_alpha(double energy_mev, double amax_soft, double amax_hard)
+// The caller selects cut_seg<seg>_ch<ch> for the leading Junction strip.
+// Polygon axes match make_amax_cuts.C: X=energy_hard [MeV], Y=soft Amax.
+// Missing polygons, missing waveforms, and nonfinite values reject the hit.
+// amax_hard is user_info[0], retained for future hardware-based PID conditions.
+inline bool accepts_alpha(double energy_mev, double amax_soft, double amax_hard,
+                          const TCutG* alpha_cut)
 {
-    return true;
+    return alpha_cut && std::isfinite(energy_mev) && std::isfinite(amax_soft)
+        && alpha_cut->IsInside(energy_mev, amax_soft);
 }
 
 } // namespace ana::carbon12

@@ -128,11 +128,10 @@ public:
             / (std::sqrt(missing_mass_squared) + carbon12::carbon_mass_mev);
     }
 
-    bool accepts_alpha(int seg, int ch, double energy, double amax) const
+    bool accepts_alpha(int seg, int ch, double energy, double amax, double hard_amax = 0.0) const
     {
         return seg >= 1 && seg <= 4 && ch >= 0 && ch < 16
-            && alpha_cuts[seg-1][ch] && std::isfinite(energy) && std::isfinite(amax)
-            && alpha_cuts[seg-1][ch]->IsInside(energy, amax);
+            && carbon12::accepts_alpha(energy, amax, hard_amax, alpha_cuts[seg-1][ch].get());
     }
 
     void reset_count() { accepted_444 = 0; }
@@ -150,8 +149,7 @@ public:
     {
         const double transverse = reaction_radius_mm(radius, phi);
         const double excitation = excitation_energy(transverse, energy);
-        if (!std::isfinite(excitation)
-            || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
+        if (!std::isfinite(excitation)) return;
 
         const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
         // For shared hits, plot the center of the strip with the larger deposit.
