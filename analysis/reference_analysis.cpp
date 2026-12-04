@@ -110,8 +110,12 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
             state->labr_board_ref_counts.try_emplace(module_channel.first, 0);
         }
         if (type == DetectorType::ReferenceSignal) {
-            // References are indexed by their physical input address.
-            // Detector coordinates are LUT labels and may differ from that address.
+            const auto [module, channel] = module_channel;
+            if (address.detector_seg != module || address.detector_ch != channel) {
+                throw std::runtime_error("Invalid reference signal address for module "
+                                         + std::to_string(module) + ", channel "
+                                         + std::to_string(channel));
+            }
             state->reference_counts.emplace(module_channel, 0);
         }
     }
