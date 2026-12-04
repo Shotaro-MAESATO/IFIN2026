@@ -148,12 +148,12 @@ public:
         const double lower = carbon12::yield_excitation_center_mev - carbon12::yield_excitation_half_width_mev;
         const double upper = carbon12::yield_excitation_center_mev + carbon12::yield_excitation_half_width_mev;
         // Select histogram bins whose centers lie within the requested interval.
-        const auto* axis = with_waveform.GetXaxis();
+        const auto* axis = gated_excitation.GetXaxis();
         int first = axis->FindFixBin(lower);
         int last = axis->FindFixBin(upper);
         if (axis->GetBinCenter(first) < lower) ++first;
         if (axis->GetBinCenter(last) > upper) --last;
-        const double count = with_waveform.Integral(first, last);
+        const double count = gated_excitation.Integral(first, last);
         const double ratio = beam_pulses > 0 ? count / beam_pulses : 0;
         // Preserve one-second bins while extending the elapsed-time axis.
         while (elapsed_seconds >= beam_counts.GetXaxis()->GetXmax()) beam_counts.LabelsInflate();
@@ -162,8 +162,8 @@ public:
         const double error = beam_pulses > 0 ? std::sqrt(count) / beam_pulses : 0;
         beam_counts.SetBinError(bin, error);
         const auto title = beam_pulses > 0
-            ? Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse = %.5g (%.0f / %.0f)", ratio, count, beam_pulses)
-            : Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse: unavailable (%.0f / 0)", count);
+            ? Form("^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse = %.5g (%.0f / %.0f)", ratio, count, beam_pulses)
+            : Form("^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse: unavailable (%.0f / 0)", count);
         beam_counts.SetTitle(title);
         const double maximum = beam_counts.GetBinContent(beam_counts.GetMaximumBin());
         beam_counts.SetMaximum(maximum > 0 ? 1.5 * (maximum + error) : 1.0);
@@ -221,7 +221,7 @@ public:
 private:
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
-        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
+        "^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
         beam_config::elapsed_display_bins * beam_config::bin_seconds};
     TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
