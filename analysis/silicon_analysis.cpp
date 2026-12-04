@@ -660,7 +660,6 @@ void SiliconAnalysis::register_histograms(THttpServer& server) const
 
 void SiliconAnalysis::reset_histograms()
 {
-    state->carbon12_analysis.reset_count();
     state->visit_histograms([](const char*, TH1& histogram) {
         // Preserve theory curves attached to kinematics histograms.
         histogram.Reset("ICES");

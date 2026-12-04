@@ -82,8 +82,7 @@ public:
             if (!loaded) throw std::runtime_error("No Junction alpha cuts found");
         }
         gated_excitation.SetDirectory(nullptr);
-        yield.SetDirectory(nullptr);
-        counts.SetDirectory(nullptr);
+        beam_counts.SetDirectory(nullptr);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
@@ -134,14 +133,22 @@ public:
             && carbon12::accepts_alpha(energy, amax, hard_amax, alpha_cuts[seg-1][ch].get());
     }
 
-    void reset_count() { accepted_444 = 0; }
-
     void normalize(double beam_pulses)
     {
-        counts.SetBinContent(1, accepted_444);
-        counts.SetBinContent(2, beam_pulses);
-        yield.SetBinContent(1, beam_pulses > 0 ? accepted_444 / beam_pulses : 0);
-        yield.SetBinError(1, beam_pulses > 0 ? std::sqrt(accepted_444) / beam_pulses : 0);
+        if (!std::isfinite(beam_pulses) || beam_pulses < 0) return;
+        const double lower = carbon12::yield_excitation_center_mev - carbon12::yield_excitation_half_width_mev;
+        const double upper = carbon12::yield_excitation_center_mev + carbon12::yield_excitation_half_width_mev;
+        // Select histogram bins whose centers lie within the requested interval.
+        const auto* axis = with_waveform.GetXaxis();
+        int first = axis->FindFixBin(lower);
+        int last = axis->FindFixBin(upper);
+        if (axis->GetBinCenter(first) < lower) ++first;
+        if (axis->GetBinCenter(last) > upper) --last;
+        const double count = with_waveform.Integral(first, last);
+        while (beam_pulses >= beam_counts.GetXaxis()->GetXmax()) beam_counts.LabelsInflate();
+        const int bin = beam_counts.FindFixBin(beam_pulses);
+        beam_counts.SetBinContent(bin, count);
+        beam_counts.SetBinError(bin, std::sqrt(count));
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
@@ -173,8 +180,6 @@ public:
         }
         if (accepted_kinema) {
             gated_excitation.Fill(excitation);
-            if (std::abs(excitation - carbon12::yield_excitation_center_mev)
-                <= carbon12::yield_excitation_half_width_mev) ++accepted_444;
         }
     }
 
@@ -185,8 +190,7 @@ public:
     void visit_histograms(Visitor visit)
     {
         visit("analysis/alpha_kinema", gated_excitation);
-        visit("analysis/alpha_kinema", yield);
-        visit("analysis/alpha_kinema", counts);
+        visit("analysis", beam_counts);
         visit("analysis", with_waveform);
         visit("analysis", excitation_all);
         visit("analysis", kinema_with_waveform);
@@ -196,13 +200,12 @@ public:
 
 private:
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
-    double accepted_444 = 0;
-    TH1D counts{"h_444_beam_counts",
-        "Bin 1: 4.44 MeV particles, bin 2: beam pulses;Category;Counts", 2, 0, 2};
+    TH1D beam_counts{"h_12C_444_vs_beam_count",
+        "^{12}C 4.44 #pm 0.4 MeV with waveform;beam_count;12C_444",
+        carbon12::beam_count_bins, 0, carbon12::beam_count_initial_max};
     TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
         carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};
-    TH1D yield{"h_444_per_beam_pulse", "4.44 MeV yield;Run total;Particles / beam pulse", 1, 0, 1};
     carbon12::GateFlags event_gates{};
     // Non-owning views of the curves attached to the ordinary kinema histogram.
     std::array<const TGraph*, carbon12::kinematic_gates.size()> curves{};

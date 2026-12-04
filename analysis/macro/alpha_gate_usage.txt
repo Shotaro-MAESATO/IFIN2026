@@ -22,12 +22,13 @@ kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
 kinema_with_waveform additionally requires a waveform.
 analysis/alpha_kinema/h_12C_Ex_alpha_kinema additionally requires any
 theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
-The yield uses particles within 4.44 +/- 0.3 MeV, divided by the total
-current-integrator pulse count read in this run. This is a run-total ratio,
-not a beam-particle normalization. Its error includes numerator Poisson
-statistics only. Adjust the excitation interval in carbon12_analysis.hpp.
-h_444_beam_counts stores numerator in bin 1 and denominator in bin 2.
-Without beam pulses the ratio bin is zero; inspect the denominator.
+h_12C_444_vs_beam_count has cumulative beam pulses on X and the integral
+of h_12C_Ex_with_waveform over 4.44 +/- 0.4 MeV on Y.
+Bin contents store cumulative counts, with sqrt(N) errors.
+The latest value overwrites the same beam-count bin.
+Offline input is read before analysis, so its beam total is already known
+and the final cumulative value occupies one bin.
+Axis settings and the excitation interval are in carbon12_analysis.hpp.
 
 analysis/alpha_kinema/ROSPHERE contains summed gamma energy and hit-minus-ref
 timing for events with at least one alpha-plus-kinematics accepted particle.
