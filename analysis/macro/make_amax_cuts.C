@@ -34,7 +34,10 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
 {
     const bool overview = segment == -1 && channel == -1;
     if (run < 0 || run > 9999 || (!overview && (segment < 1 || segment > 5 || channel < 0 || channel > 15)))
-        throw std::invalid_argument("Expected run 0-9999, optionally followed by segment 1-5 and channel 0-15.");
+    {
+        std::cerr << "Use (run, segment 1-5, channel 0-15), e.g. .x macro/make_amax_cuts.C(184,1,0) for Seg1 Ch0.\n";
+        return;
+    }
     if (!overview && gROOT->IsBatch())
         throw std::runtime_error("Draw the cut in interactive ROOT.");
 
