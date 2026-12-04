@@ -63,29 +63,27 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
             canvas->SetTitle(Form("Run %04d Seg%d Ch%d", run, seg, ch));
             auto* view = draw_amax_channel(input, &cuts, seg, ch);
             canvas->Update();
+            struct ResetEditor {
+                ~ResetEditor() { gROOT->SetEditorMode(""); }
+            } reset_editor;
+            const bool can_draw = view->GetEntries() > 0;
+            if (can_draw) gROOT->SetEditorMode("CutG");
+            std::cout << "Seg" << seg << " Ch" << ch
+                      << (can_draw ? " | Click to draw, double-click to save." : " | Empty histogram.")
+                      << " Enter: next | q + Enter: quit" << std::endl;
             while (true) {
-                if (sequential) {
-                    std::cout << "Seg" << seg << " Ch" << ch
-                              << " | c + Enter: draw cut | Enter: next | q + Enter: quit" << std::endl;
-                    // Service GUI events while waiting for a line in the ROOT terminal.
+                gSystem->ProcessEvents();
+                if (!gROOT->GetListOfCanvases()->FindObject(canvas)) return;
+                auto* cut = dynamic_cast<TCutG*>(canvas->GetListOfPrimitives()->FindObject("CUTG"));
+                if (!cut || gROOT->GetEditorMode() != 0) {
                     pollfd terminal{STDIN_FILENO, POLLIN, 0};
-                    int ready;
-                    while ((ready = poll(&terminal, 1, 50)) == 0) {
-                        gSystem->ProcessEvents();
-                        if (!gROOT->GetListOfCanvases()->FindObject(canvas)) return;
-                    }
+                    const int ready = poll(&terminal, 1, 25);
+                    if (ready == 0) continue;
                     std::string command;
                     if (ready < 0 || !std::getline(std::cin, command) || command == "q") return;
                     if (command.empty()) break;
-                    if (command != "c") continue;
-                }
-                if (view->GetEntries() == 0) {
-                    std::cout << "Empty histogram." << std::endl;
-                    if (!sequential) return;
                     continue;
                 }
-                std::cout << "Click around the region; double-click to save." << std::endl;
-                auto* cut = dynamic_cast<TCutG*>(canvas->WaitPrimitive("CUTG", "CutG"));
                 if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0)) return;
                 cut->SetName(Form("cut_seg%d_ch%d", seg, ch));
                 cut->SetVarX("energy_hard");
