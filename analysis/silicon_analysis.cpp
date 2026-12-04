@@ -588,10 +588,9 @@ void SiliconAnalysis::reconstruct_event()
         const bool alpha = state->carbon12_analysis.accepts_alpha(
             output.segment[leading], output.strip[leading], output.energy[leading], output.amax[leading]);
         output.alpha_gate.push_back(alpha);
-        if (!alpha) continue;
         state->carbon12_analysis.fill_reconstructed_particle(
             particle.radius_mm, particle.phi_rad, junction_energy,
-            output.amax[leading], output.amax_hard[leading][0], has_waveform, output.strip[leading]);
+            output.amax[leading], output.amax_hard[leading][0], has_waveform, output.strip[leading], alpha);
     }
 }
 

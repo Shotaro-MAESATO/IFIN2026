@@ -59,6 +59,14 @@ public:
           kinema_all("kinema",
               "^{12}C kinematics, reconstructed Junction;#theta_{lab} [deg];E_{#alpha} [MeV]",
               rings, angle_edges().data(),
+              carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev),
+          kinema_alpha("kinema_alpha",
+              "^{12}C kinematics, alpha gate;#theta_{lab} [deg];E_{#alpha} [MeV]",
+              rings, angle_edges().data(),
+              carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev),
+          kinema_alpha_with_waveform("kinema_alpha_with_waveform",
+              "^{12}C kinematics, alpha gate with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
+              rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
         if (!carbon12::alpha_cut_file.empty()) {
@@ -82,7 +90,7 @@ public:
         counts.SetDirectory(nullptr);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
-        for (auto* histogram : {&kinema_with_waveform, &kinema_all}) {
+        for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha, &kinema_alpha_with_waveform}) {
             histogram->SetDirectory(nullptr);
             histogram->SetOption("COLZ");
             histogram->SetStats(false);
@@ -142,20 +150,24 @@ public:
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
-                                  double hard_amax, bool has_waveform, int display_strip)
+                                  double hard_amax, bool has_waveform, int display_strip, bool alpha = true)
     {
         const double transverse = reaction_radius_mm(radius, phi);
         const double excitation = excitation_energy(transverse, energy);
         if (!std::isfinite(excitation)
             || !carbon12::accepts_alpha(energy, soft_amax, hard_amax)) return;
-        excitation_all.Fill(excitation);
-        if (has_waveform) with_waveform.Fill(excitation);
+
         const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
         // For shared hits, plot the center of the strip with the larger deposit.
         const double display_radius = detail::inner_radius + (display_strip + 0.5) * pitch_mm;
         const double display_theta = angle_deg(reaction_radius_mm(display_radius, phi));
         kinema_all.Fill(display_theta, energy);
         if (has_waveform) kinema_with_waveform.Fill(display_theta, energy);
+        if (!alpha) return;
+        excitation_all.Fill(excitation);
+        if (has_waveform) with_waveform.Fill(excitation);
+        kinema_alpha.Fill(display_theta, energy);
+        if (has_waveform) kinema_alpha_with_waveform.Fill(display_theta, energy);
         if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
         bool accepted_kinema = false;
         for (size_t i = 0; i < curves.size(); ++i) {
@@ -186,6 +198,8 @@ public:
         visit("analysis", excitation_all);
         visit("analysis", kinema_with_waveform);
         visit("analysis", kinema_all);
+        visit("analysis", kinema_alpha);
+        visit("analysis", kinema_alpha_with_waveform);
     }
 
 private:
@@ -259,6 +273,8 @@ private:
     TH1D excitation_all;
     TH2D kinema_with_waveform;
     TH2D kinema_all;
+    TH2D kinema_alpha;
+    TH2D kinema_alpha_with_waveform;
 };
 
 } // namespace ana
