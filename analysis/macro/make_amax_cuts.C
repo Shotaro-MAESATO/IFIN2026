@@ -99,7 +99,7 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
             if (can_draw) gROOT->SetEditorMode("CutG");
             std::cout << "Seg" << seg << " Ch" << ch
                       << (can_draw ? " | Click to draw, double-click to save." : " | Empty histogram.")
-                      << " Terminal: q or Enter to skip, Q to quit." << std::endl;
+                      << " Terminal: Enter to skip, q to quit." << std::endl;
             while (true) {
                 gSystem->ProcessEvents();
                 if (!gROOT->GetListOfCanvases()->FindObject(canvas)) return;
@@ -111,8 +111,8 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
                     if (ready < 0 && errno == EINTR) continue;
                     char key;
                     if (ready < 0 || read(STDIN_FILENO, &key, 1) != 1) return;
-                    if (key == 'Q') return;
-                    if (key == 'q' || key == '\n' || key == '\r') break;
+                    if (key == 'q' || key == 'Q') return;
+                    if (key == '\n' || key == '\r') break;
                     continue;
                 }
                 if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0)) return;
