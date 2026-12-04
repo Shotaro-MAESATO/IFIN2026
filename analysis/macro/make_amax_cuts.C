@@ -40,12 +40,12 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
 
     TDirectory::TContext restore;
     const TString input_path = Form("rootfile/event%04d.root", run);
-    const TString cut_path = Form("rootfile/amax_cuts_run%04d.root", run);
+    const std::filesystem::path cut_path = Form("cutg/amax_cuts_run%04d.root", run);
     TFile input(input_path);
     if (input.IsZombie()) throw std::runtime_error(std::string("Cannot open ") + input_path.Data());
     std::unique_ptr<TFile> cuts;
-    if (std::filesystem::exists(cut_path.Data())) {
-        cuts.reset(TFile::Open(cut_path));
+    if (std::filesystem::exists(cut_path)) {
+        cuts.reset(TFile::Open(cut_path.c_str()));
         if (!cuts || cuts->IsZombie()) throw std::runtime_error("Cannot read saved cuts.");
     }
     if (overview) {
@@ -78,7 +78,8 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
     cut->SetVarY("amax");
     cut->SetLineColor(kRed + 1);
     cut->SetLineWidth(2);
-    TFile output(cut_path, "UPDATE");
+    std::filesystem::create_directories(cut_path.parent_path());
+    TFile output(cut_path.c_str(), "UPDATE");
     if (output.IsZombie() || cut->Write(nullptr, TObject::kOverwrite) <= 0)
         throw std::runtime_error("Cannot write cut.");
     std::cout << "Saved " << cut->GetName() << " in " << cut_path << std::endl;
