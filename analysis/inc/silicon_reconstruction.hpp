@@ -20,7 +20,7 @@ struct Strip {
 
 struct Particle {
     int junction, neighbor, ohmic; // Indices into the event's Strip vector; -1 means no neighbor.
-    double energy_mev, radius_mm, phi_rad;
+    double energy_mev, radius_mm, phi_rad; // energy_mev is the summed Junction energy.
 };
 
 enum class Status { Unmatched, Unique, Ambiguous, UnsupportedSharing, Busy, Invalid };

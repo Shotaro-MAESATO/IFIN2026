@@ -1,7 +1,7 @@
 #pragma once
 
 #include "detector_lookup.hpp"
-#include "../carbon12_analysis.hpp"
+#include "event_data.hpp"
 
 #include <RtypesCore.h>
 
@@ -31,9 +31,10 @@ public:
                              const ULong64_t (&amax_hard)[4], const std::vector<Short_t>& waveform);
     int size() const;
     int stored_hit_count() const;
-    const carbon12::GateFlags& kinematic_gates() const;
     void reconstruct_event();
-    void normalize_alpha_yield(double beam_pulses, double elapsed_seconds);
+    void store_particle_analysis(const std::vector<ReconstructedParticle>& particles);
+    const std::vector<ReconstructedParticle>& particles() const;
+    std::vector<SiliconHitData> event_hits() const;
     void fill_ohmic_trigger_timing(int trigger_index);
     void fill_time_resolution(const ReferenceAnalysis& reference);
     void write(TDirectory& output) const;

@@ -2,6 +2,8 @@
 #include "inc/online_monitor.hpp"
 #include "inc/input_waveform.hpp"
 #include "inc/analyzer.hpp"
+#include "inc/event_analysis.hpp"
+#include "analysis_config.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/scintillator_analysis.hpp"
 #include "inc/detector_lookup.hpp"
@@ -116,22 +118,23 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     std::set<int> module_numbers;
     int reference_module = -1;
     const auto lut = ana::load_all_module_luts(lut_path, &module_numbers, &reference_module);
-    ana::SiliconAnalysis silicon_analysis("calib/silicon/param/run0079/calib_param.txt", build_events);
+    ana::SiliconAnalysis silicon_analysis(analysis_config::silicon_calibration, build_events);
     std::unique_ptr<EventBuilder> event_builder;
     ReferenceAnalysis reference_analysis(module_numbers, lut);
-    constexpr int scintillator_detector_count = 25;
+    constexpr int scintillator_detector_count = analysis_config::scintillator_detector_count;
     std::set<int> scintillator_ids;
     for (int id = 0; id < scintillator_detector_count; ++id) {
         scintillator_ids.insert(id);
     }
     ScintillatorAnalysis labr_analysis("ROSPHERE", "labr", scintillator_ids, build_events,
-        "calib/labr/param/run0067_run0076/calib_param.txt", cebr_detector_ids(lut));
+        analysis_config::rosphere_calibration, cebr_detector_ids(lut));
     ScintillatorAnalysis bgo_analysis("BGO", "bgo", scintillator_ids);
     BeamMonitor beam;
+    EventAnalysis event_analysis(silicon_analysis, labr_analysis, bgo_analysis, reference_analysis, beam);
     std::unique_ptr<OnlineMonitor> monitor;
     if (online_port != 0) {
         monitor = std::make_unique<OnlineMonitor>(online_port, online_address, build_events, silicon_analysis,
-                                                  reference_analysis, labr_analysis, bgo_analysis);
+                                                  reference_analysis, labr_analysis, bgo_analysis, event_analysis);
         monitor->register_beam(beam);
     }
     tree->SetBranchStatus("*", false);
@@ -249,10 +252,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     std::size_t event_number = 0;
     try {
         for (std::size_t first = 0; first < timed_hits.size(); ++event_number) {
-            silicon_analysis.clear_event();
-            labr_analysis.clear_event();
-            bgo_analysis.clear_event();
-            reference_analysis.clear_event();
+            event_analysis.begin_event();
             trigger_index = -1;
             const int packed_anchor = event_builder
                 ? event_builder->trigger_index(event_number) : -1;
@@ -273,46 +273,12 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                     && index - first == static_cast<std::size_t>(packed_anchor)) {
                     trigger_index = silicon_analysis.stored_hit_count();
                 }
-                switch (detector_type) {
-                case DetectorType::Silicon:
-                    silicon_analysis.analyze(address, raw, adc_value, user_info, waveform.read(raw.entry));
-                    break;
-                case DetectorType::CeBr:
-                case DetectorType::LaBr:
-                    labr_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
-                                          raw.timestamp_ns, raw.corrected_ns, adc_value);
-                    break;
-                case DetectorType::ReferenceSignal:
-                    reference_analysis.analyze(raw.module, raw.channel, raw.timestamp_ns,
-                                               raw.corrected_ns, waveform.read(raw.entry));
-                    break;
-                case DetectorType::BGO:
-                    bgo_analysis.analyze(address.detector_seg, address.detector_ch, raw.module, raw.channel,
-                                         raw.timestamp_ns, raw.corrected_ns, adc_value);
-                    break;
-                case DetectorType::Unclassified:
-                default:
-                    silicon_analysis.store_unhandled_hit(raw, adc_value, user_info, waveform.read(raw.entry));
-                    break;
-                }
+                const std::vector<Short_t> no_waveform;
+                const auto& samples = is_scintillator ? no_waveform : waveform.read(raw.entry);
+                event_analysis.analyze_hit(address, raw, adc_value, user_info, samples);
             }
 
-            if (build_events) {
-                silicon_analysis.fill_ohmic_trigger_timing(trigger_index);
-                labr_analysis.fill_reference_timing(reference_analysis);
-                silicon_analysis.reconstruct_event();
-                const double event_time = timed_hits[first].timestamp_ns;
-                silicon_analysis.normalize_alpha_yield(beam.pulse_count_at(event_time),
-                                                       beam.elapsed_seconds_at(event_time));
-                labr_analysis.fill_kinema_spectra(silicon_analysis.kinematic_gates());
-                labr_analysis.fill_alpha_kinema(silicon_analysis.kinematic_gates(), reference_analysis);
-                labr_analysis.match_bgo(bgo_analysis);
-            }
-
-            const bool ref_all1 = reference_analysis.finalize_event(build_events);
-            if (build_events && ref_all1) {
-                silicon_analysis.fill_time_resolution(reference_analysis);
-            }
+            event_analysis.analyze(build_events, trigger_index, timed_hits[first].timestamp_ns);
 
             const bool has_output_hits = silicon_analysis.stored_hit_count() > 0 || labr_analysis.size() > 0
                 || bgo_analysis.size() > 0;
@@ -343,7 +309,7 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
     }
     std::cerr << "Writing ROOT output: " << output_path << '\n';
     write_analysis_histograms(output, beam, silicon_analysis, labr_analysis, bgo_analysis,
-                              reference_analysis, event_builder.get());
+                              reference_analysis, event_builder.get(), event_analysis);
     if (monitor && !analysis_interrupted) {
         monitor->update("Writing ROOT output", timed_hits.size(), timed_hits.size(), true);
     }

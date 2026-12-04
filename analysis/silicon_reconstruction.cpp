@@ -99,7 +99,7 @@ Reconstruction::Reconstruction()
       timestamp_difference("dt_ts","J1 O1 corrected timestamps;Junction - Ohmic [ns];Events",200,-100,100),
       cfd_difference("dt_cfd","J1 O1 with valid CFD;Junction - Ohmic [ns];Events",200,-100,100),
       outcome("status","Silicon reconstruction;Assignment status;Events with silicon",6,-0.5,5.5),
-      energy("energy","Reconstructed silicon energy;Ohmic energy [MeV];Particles",1250,0,25),
+      energy("energy","Reconstructed silicon energy;Junction energy [MeV];Particles",1250,0,25),
       position(detail::make_annular_hist("position", "Reconstructed position (upstream view);x [mm];y [mm]",
                                          16, 16, true)),
       match_success("si_match_success", "Silicon matching success;;Built events with silicon [%]", 1, 0, 1),
@@ -194,7 +194,7 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
             if (o.shared()) mask |= bit(o.second);
             const double pitch = (detail::outer_radius - detail::inner_radius) / 16;
             const double ring = strips[j.first].channel + (j.shared() ? 1.0 : 0.5);
-            Particle particle{j.first,j.second,o.first,o.energy,detail::inner_radius + ring*pitch,
+            Particle particle{j.first,j.second,o.first,j.energy,detail::inner_radius + ring*pitch,
                               detail::sector_angle(strips[o.first].channel + 0.5,16)};
             // A possible Ohmic split can veto uniqueness but cannot yield a particle.
             candidates.push_back({mask,particle,!o.shared()});

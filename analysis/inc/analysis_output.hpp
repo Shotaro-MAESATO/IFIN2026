@@ -5,6 +5,9 @@
 #include "../reference_signal.hpp"
 #include <TFile.h>
 #include <TParameter.h>
+#include <TNamed.h>
+#include "../analysis_config.hpp"
+#include "../carbon12_analysis.hpp"
 #include <cstdlib>
 #include <filesystem>
 
@@ -59,14 +62,22 @@ inline TDirectory& make_directory(TDirectory& parent, const char* name)
 
 inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconAnalysis& silicon_analysis,
                                       ScintillatorAnalysis& labr_analysis, ScintillatorAnalysis& bgo_analysis,
-                                      ReferenceAnalysis& reference_analysis, EventBuilder* event_builder)
+                                      ReferenceAnalysis& reference_analysis, EventBuilder* event_builder, EventAnalysis& event_analysis)
 {
     make_directory(output, "analysis");
+    const TNamed energy_definition("reconstructed_energy_definition", "Summed calibrated Junction energy [MeV]");
+    const TNamed alpha_cuts("alpha_cut_file", carbon12::alpha_cut_file.c_str());
+    const TNamed silicon_calibration("silicon_calibration_file", analysis_config::silicon_calibration);
+    const TNamed gamma_calibration("rosphere_calibration_file", analysis_config::rosphere_calibration);
+    for (const auto* setting : {&energy_definition, &alpha_cuts, &silicon_calibration, &gamma_calibration}) {
+        if (output.WriteTObject(setting) <= 0) throw std::runtime_error("Cannot write analysis metadata");
+    }
     auto& beam_directory = make_directory(output, "beam");
     beam.visit([&](TH1& hist) {
         if (beam_directory.WriteTObject(&hist) <= 0) throw std::runtime_error("Cannot write beam histogram");
     });
     silicon_analysis.write(output);
+    event_analysis.write(output);
     labr_analysis.write(output);
     bgo_analysis.write(output);
     reference_analysis.write_histograms(output);

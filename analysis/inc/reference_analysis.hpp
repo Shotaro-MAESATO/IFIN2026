@@ -1,6 +1,7 @@
 #pragma once
 
 #include "detector_lookup.hpp"
+#include "event_data.hpp"
 
 #include <RtypesCore.h>
 
@@ -26,6 +27,7 @@ public:
     bool finalize_event(bool build_events);
     double corrected_timestamp_ns(int board) const;
     double corrected_time_ns(int board) const;
+    std::vector<ReferenceHit> event_hits() const;
     void print_summary(bool build_events) const;
     void register_histograms(THttpServer& server) const;
     void write_histograms(TDirectory& output) const;

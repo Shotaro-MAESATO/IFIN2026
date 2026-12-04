@@ -3,6 +3,7 @@
 #include "../carbon12_analysis.hpp"
 #include "../beam_monitor.hpp"
 #include "silicon_hists.hpp"
+#include "event_data.hpp"
 
 #include <TH1D.h>
 #include <TCutG.h>
@@ -48,10 +49,10 @@ class Carbon12Analysis {
 public:
     Carbon12Analysis()
         : with_waveform("h_12C_Ex_with_waveform",
-              "^{12}C excitation, Junction waveform present;E_{x} [MeV];Reconstructed particles",
+              "^{12}C excitation, alpha gate with Junction waveform;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           excitation_all("h_12C_Ex",
-              "^{12}C excitation, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
+              "^{12}C excitation, alpha gate;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
@@ -171,36 +172,38 @@ public:
         beam_counts.GetXaxis()->SetRange(right - beam_config::elapsed_display_bins + 1, right);
     }
 
-    void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
-                                  double hard_amax, bool has_waveform, int display_strip, bool alpha = true)
+    void analyze_particle(ReconstructedParticle& particle)
     {
-        const double transverse = reaction_radius_mm(radius, phi);
-        const double excitation = excitation_energy(transverse, energy);
-        if (!std::isfinite(excitation)) return;
+        particle.alpha_gate = accepts_alpha(particle.segment, particle.channel,
+            particle.leading_energy_mev, particle.amax_soft, particle.amax_hard);
+        particle.kinema_gates.assign(curves.size(), false);
+        const double transverse = reaction_radius_mm(particle.radius_mm, particle.phi_rad);
+        particle.theta_deg = angle_deg(transverse);
+        particle.excitation_mev = excitation_energy(transverse, particle.energy_mev);
+        if (!std::isfinite(particle.excitation_mev)) return;
 
-        const double theta = std::atan2(transverse, carbon12::detector_z_mm) * 180.0 / std::acos(-1.0);
-        // For shared hits, plot the center of the strip with the larger deposit.
-        const double display_radius = detail::inner_radius + (display_strip + 0.5) * pitch_mm;
-        const double display_theta = angle_deg(reaction_radius_mm(display_radius, phi));
-        kinema_all.Fill(display_theta, energy);
-        if (has_waveform) kinema_with_waveform.Fill(display_theta, energy);
-        if (!alpha) return;
-        excitation_all.Fill(excitation);
-        if (has_waveform) with_waveform.Fill(excitation);
-        kinema_alpha.Fill(display_theta, energy);
-        if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
+        // Shared hits are displayed in the leading strip's angular bin.
+        const double display_radius = detail::inner_radius + (particle.channel + 0.5) * pitch_mm;
+        const double display_theta = angle_deg(reaction_radius_mm(display_radius, particle.phi_rad));
+        kinema_all.Fill(display_theta, particle.energy_mev);
+        if (particle.has_waveform) kinema_with_waveform.Fill(display_theta, particle.energy_mev);
+        if (!particle.alpha_gate) return;
+        excitation_all.Fill(particle.excitation_mev);
+        if (particle.has_waveform) with_waveform.Fill(particle.excitation_mev);
+        kinema_alpha.Fill(display_theta, particle.energy_mev);
+        if (particle.theta_deg < carbon12::theta_min_deg || particle.theta_deg > carbon12::theta_max_deg) return;
+
         bool accepted_kinema = false;
         for (size_t i = 0; i < curves.size(); ++i) {
-            const double delta = energy - curves[i]->Eval(theta);
+            const double delta = particle.energy_mev - curves[i]->Eval(particle.theta_deg);
             if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev) {
+                particle.kinema_gates[i] = true;
                 accepted_kinema = true;
                 event_gates[0][i] = true;
-                if (has_waveform) event_gates[1][i] = true;
+                if (particle.has_waveform) event_gates[1][i] = true;
             }
         }
-        if (accepted_kinema) {
-            gated_excitation.Fill(excitation);
-        }
+        if (accepted_kinema) gated_excitation.Fill(particle.excitation_mev);
     }
 
     void clear_event() { event_gates = {}; }

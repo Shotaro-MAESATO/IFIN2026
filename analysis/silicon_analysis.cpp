@@ -1,7 +1,6 @@
 // Uncomment to compute adc_fir for silicon waveforms. Disabled hits store NaN.
 // #define IFIN_ENABLE_SILICON_FIR
 
-#include "inc/carbon12_analysis.hpp"
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
 #include "inc/silicon_reconstruction.hpp"
@@ -10,6 +9,7 @@
 #include "inc/event_builder.hpp"
 #include "inc/reference_analysis.hpp"
 #include "reference_signal.hpp"
+#include "carbon12_analysis.hpp"
 #ifdef IFIN_ENABLE_SILICON_FIR
 #include "inc/filter/LPF_f15_N401.hpp"
 #endif
@@ -222,6 +222,11 @@ struct SiliconOutput {
     // -1 means no silicon was available for reconstruction.
     // One flag per reconstructed particle, indexed like junction_index_si.
     std::vector<bool> alpha_gate;
+    std::array<std::vector<bool>, carbon12::kinematic_gates.size()> kinema_gate;
+    bool event_alpha_gate = false;
+    std::vector<bool> event_kinema_gate;
+    std::vector<double> junction_energy, ohmic_energy, theta_deg, excitation;
+    std::vector<ReconstructedParticle> particles;
     int reco_status = -1;
     std::vector<int> junction_index, neighbor_index, ohmic_index;
     std::vector<double> reco_energy, radius_mm, phi_rad;
@@ -240,6 +245,14 @@ struct SiliconOutput {
         adjacent_dead.clear();
         adjacent_noisy.clear();
         alpha_gate.clear();
+        for (auto& gate : kinema_gate) gate.clear();
+        event_alpha_gate = false;
+        event_kinema_gate.clear();
+        junction_energy.clear();
+        ohmic_energy.clear();
+        theta_deg.clear();
+        excitation.clear();
+        particles.clear();
         reco_status = -1;
         junction_index.clear();
         neighbor_index.clear();
@@ -297,7 +310,6 @@ struct SiliconOutput {
 struct SiliconAnalysis::State {
     SiliconOutput output;
     std::unique_ptr<si_reco::Reconstruction> reconstruction;
-    Carbon12Analysis carbon12_analysis;
     SiliconCalibrations calibrations;
     art::WaveformAnalyzer waveform_analyzer;
     SiliconHistograms hits;
@@ -322,7 +334,6 @@ struct SiliconAnalysis::State {
     void visit_histograms(Visitor visit)
     {
         if (reconstruction) reconstruction->visit_histograms(visit);
-        carbon12_analysis.visit_histograms(visit);
         visit("silicon/hit", hits.hitmap);
         visit("silicon/hit", hits.hitmap_seg);
         visit("silicon/hit", *hits.ohmic);
@@ -429,7 +440,13 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
     }
     if (state->reconstruction
         && (!tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
+            || !tree.Branch("event_alpha_gate_si", &output.event_alpha_gate, "event_alpha_gate_si/O")
+            || !tree.Branch("event_kinema_gate_si", &output.event_kinema_gate)
             || !tree.Branch("alpha_gate_si", &output.alpha_gate)
+            || !tree.Branch("junction_energy_mev_si", &output.junction_energy)
+            || !tree.Branch("ohmic_energy_mev_si", &output.ohmic_energy)
+            || !tree.Branch("theta_deg_si", &output.theta_deg)
+            || !tree.Branch("excitation_mev_si", &output.excitation)
             || !tree.Branch("junction_index_si", &output.junction_index)
             || !tree.Branch("junction_neighbor_index_si", &output.neighbor_index)
             || !tree.Branch("ohmic_index_si", &output.ohmic_index)
@@ -437,6 +454,14 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
             || !tree.Branch("reco_radius_mm_si", &output.radius_mm)
             || !tree.Branch("reco_phi_rad_si", &output.phi_rad))) {
         throw std::runtime_error("Cannot create silicon reconstruction branches");
+    }
+    if (state->reconstruction) {
+        for (size_t i = 0; i < carbon12::kinematic_gates.size(); ++i) {
+            const auto name = std::string("kinema_gate_") + carbon12::kinematic_gates[i].branch_label + "_si";
+            if (!tree.Branch(name.c_str(), &output.kinema_gate[i])) {
+                throw std::runtime_error("Cannot create silicon particle gate branch");
+            }
+        }
     }
     if (save_processed_waveforms
         && (!tree.Branch("waveform_bsub_si", &output.waveform_bsub)
@@ -449,7 +474,6 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
 void SiliconAnalysis::clear_event()
 {
     state->output.clear();
-    state->carbon12_analysis.clear_event();
 }
 
 void SiliconAnalysis::analyze(const DetectorAddress& address, const TimedHit& hit, UShort_t adc,
@@ -548,11 +572,6 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
     return hit;
 }
 
-const carbon12::GateFlags& SiliconAnalysis::kinematic_gates() const
-{
-    return state->carbon12_analysis.gates();
-}
-
 void SiliconAnalysis::reconstruct_event()
 {
     auto& output = state->output;
@@ -585,12 +604,27 @@ void SiliconAnalysis::reconstruct_event()
             has_waveform = has_waveform || !output.waveform[neighbor].empty();
             if (output.energy[neighbor] > output.energy[junction]) leading = neighbor;
         }
-        const bool alpha = state->carbon12_analysis.accepts_alpha(
-            output.segment[leading], output.strip[leading], output.energy[leading], output.amax[leading], output.amax_hard[leading][0]);
-        output.alpha_gate.push_back(alpha);
-        state->carbon12_analysis.fill_reconstructed_particle(
-            particle.radius_mm, particle.phi_rad, junction_energy,
-            output.amax[leading], output.amax_hard[leading][0], has_waveform, output.strip[leading], alpha);
+        ReconstructedParticle reconstructed;
+        reconstructed.junction_index = static_cast<int>(junction);
+        reconstructed.junction_neighbor_index = neighbor;
+        reconstructed.ohmic_index = static_cast<int>(i);
+        reconstructed.leading_junction_index = static_cast<int>(leading);
+        reconstructed.module = output.module[leading];
+        reconstructed.input_channel = output.channel[leading];
+        reconstructed.segment = output.segment[leading];
+        reconstructed.channel = output.strip[leading];
+        reconstructed.energy_mev = particle.energy_mev;
+        reconstructed.junction_energy_mev = junction_energy;
+        reconstructed.ohmic_energy_mev = output.energy[i];
+        reconstructed.leading_energy_mev = output.energy[leading];
+        reconstructed.radius_mm = particle.radius_mm;
+        reconstructed.phi_rad = particle.phi_rad;
+        reconstructed.ts_corr_ns = output.ts_corr_ns[leading];
+        reconstructed.timing_ns = output.timing_ns[leading];
+        reconstructed.amax_soft = output.amax[leading];
+        reconstructed.amax_hard = output.amax_hard[leading][0];
+        reconstructed.has_waveform = has_waveform;
+        output.particles.push_back(std::move(reconstructed));
     }
 }
 
@@ -668,7 +702,53 @@ void SiliconAnalysis::reset_histograms()
 
 }
 
-void ana::SiliconAnalysis::normalize_alpha_yield(double beam_pulses, double elapsed_seconds)
+void ana::SiliconAnalysis::store_particle_analysis(const std::vector<ReconstructedParticle>& particles)
 {
-    state->carbon12_analysis.normalize(beam_pulses, elapsed_seconds);
+    auto& output = state->output;
+    if (particles.size() != output.particles.size()) {
+        throw std::runtime_error("Particle analysis changed the reconstructed particle count");
+    }
+    output.particles = particles;
+    output.alpha_gate.clear();
+    for (auto& gate : output.kinema_gate) gate.clear();
+    output.junction_energy.clear();
+    output.ohmic_energy.clear();
+    output.theta_deg.clear();
+    output.excitation.clear();
+    output.event_alpha_gate = false;
+    output.event_kinema_gate.assign(carbon12::kinematic_gates.size(), false);
+    for (const auto& particle : output.particles) {
+        if (particle.kinema_gates.size() != output.kinema_gate.size()) {
+            throw std::runtime_error("Particle kinematic gate count does not match configuration");
+        }
+        output.alpha_gate.push_back(particle.alpha_gate);
+        for (size_t gate = 0; gate < output.kinema_gate.size(); ++gate) {
+            output.kinema_gate[gate].push_back(particle.kinema_gates[gate]);
+            output.event_kinema_gate[gate] = output.event_kinema_gate[gate] || particle.kinema_gates[gate];
+        }
+        output.junction_energy.push_back(particle.junction_energy_mev);
+        output.ohmic_energy.push_back(particle.ohmic_energy_mev);
+        output.theta_deg.push_back(particle.theta_deg);
+        output.excitation.push_back(particle.excitation_mev);
+        output.event_alpha_gate = output.event_alpha_gate || particle.alpha_gate;
+    }
+}
+
+const std::vector<ana::ReconstructedParticle>& ana::SiliconAnalysis::particles() const
+{
+    return state->output.particles;
+}
+
+std::vector<ana::SiliconHitData> ana::SiliconAnalysis::event_hits() const
+{
+    const auto& output = state->output;
+    std::vector<SiliconHitData> hits;
+    hits.reserve(output.module.size());
+    for (size_t i = 0; i < output.module.size(); ++i) {
+        hits.push_back({output.module[i], output.channel[i], output.segment[i], output.strip[i],
+            output.adc_hard[i], output.energy[i], output.ts_ns[i], output.ts_corr_ns[i],
+            output.timing_ns[i], output.amax[i], static_cast<double>(output.amax_hard[i][0]),
+            !output.waveform[i].empty(), output.adjacent_dead[i], output.adjacent_noisy[i]});
+    }
+    return hits;
 }

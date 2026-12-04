@@ -78,6 +78,7 @@ struct ScintillatorAnalysis::State {
     std::vector<double> ts, ts_corr, energy;
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
+    std::map<int, DetectorType> detector_types;
     std::map<int, std::pair<double, double>> calibrations;
     std::vector<bool> bgo_coin;
     bool save_bgo_coincidence = false;
@@ -176,6 +177,10 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
     for (int detector : detector_ids) {
         const auto number = std::string(group_names[detector / 5]) + std::to_string(detector % 5 + 1);
         const bool is_cebr = cebr_ids.count(detector) != 0;
+        auto detector_type = DetectorType::LaBr;
+        if (state->suffix == "bgo") detector_type = DetectorType::BGO;
+        if (is_cebr) detector_type = DetectorType::CeBr;
+        state->detector_types[detector] = detector_type;
         const std::string prefix = is_cebr ? "cebr" : state->suffix;
         const auto adc_name = prefix + "_adc_" + number;
         const auto energy_name = prefix + "_energy_" + number;
@@ -365,4 +370,18 @@ void ana::ScintillatorAnalysis::fill_alpha_kinema(
             if (std::isfinite(delta)) state->state_timing[gate]->Fill(delta);
         }
     }
+}
+
+std::vector<ana::ScintillatorHit> ana::ScintillatorAnalysis::event_hits() const
+{
+    std::vector<ScintillatorHit> hits;
+    hits.reserve(state->detector.size());
+    for (size_t i = 0; i < state->detector.size(); ++i) {
+        hits.push_back({state->detector_types.at(state->detector[i]),
+            state->module[i], state->channel[i], state->detector[i], state->segment[i],
+            state->detector_channel[i], state->adc[i], state->energy[i],
+            state->ts[i], state->ts_corr[i],
+            i < state->bgo_coin.size() && state->bgo_coin[i]});
+    }
+    return hits;
 }

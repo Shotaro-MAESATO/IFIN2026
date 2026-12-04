@@ -35,6 +35,7 @@ struct ReferenceAnalysis::State {
           timestamp(board_slots),
           timestamp_corrected(board_slots),
           seen(board_slots),
+          input_channel(board_slots, -1),
           duplicate(std::make_unique<Bool_t[]>(board_slots)),
           signals(board_slots),
           events_with_multiple(board_slots)
@@ -53,6 +54,7 @@ struct ReferenceAnalysis::State {
     std::vector<double> timestamp;
     std::vector<double> timestamp_corrected;
     std::vector<bool> seen;
+    std::vector<int> input_channel;
     std::unique_ptr<Bool_t[]> duplicate;
     std::vector<Long64_t> signals;
     std::vector<Long64_t> events_with_multiple;
@@ -157,6 +159,7 @@ void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms,
     if (!tree.Branch("ref_all1", &state->ref_all1, "ref_all1/O")
         || !tree.Branch("refall_labr", &state->refall_labr, "refall_labr/O")
         || !tree.Branch("duplicate_ref", state->duplicate.get(), ("duplicate_ref" + extent + "/O").c_str())
+        || !tree.Branch("channel_ref", state->input_channel.data(), ("channel_ref" + extent + "/I").c_str())
         || !tree.Branch("ts_ns_ref", state->timestamp.data(), ("ts_ns_ref" + extent + "/D").c_str())
         || !tree.Branch("ts_corr_ns_ref", state->timestamp_corrected.data(),
                         ("ts_corr_ns_ref" + extent + "/D").c_str())
@@ -191,6 +194,7 @@ void ReferenceAnalysis::clear_event()
     std::fill(state->timestamp.begin(), state->timestamp.end(), missing);
     std::fill(state->timestamp_corrected.begin(), state->timestamp_corrected.end(), missing);
     std::fill(state->seen.begin(), state->seen.end(), false);
+    std::fill(state->input_channel.begin(), state->input_channel.end(), -1);
     state->ref_all1 = false;
     state->refall_labr = false;
     for (auto& item : state->labr_board_ref_counts) item.second = 0;
@@ -223,6 +227,7 @@ void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, dou
 
     // Retain the first reference payload for each board in the output branches.
     state->seen[board] = true;
+    state->input_channel[board] = channel;
     state->waveforms[board] = waveform;
     state->timestamp[board] = timestamp_ns;
     state->timestamp_corrected[board] = corrected_ns;
@@ -318,4 +323,14 @@ void ReferenceAnalysis::reset_histograms()
     state->visit_timing_histograms([](TH1I& histogram) { histogram.Reset(); });
 }
 
+}
+
+std::vector<ana::ReferenceHit> ana::ReferenceAnalysis::event_hits() const
+{
+    std::vector<ReferenceHit> hits;
+    for (int board : state->module_numbers) {
+        hits.push_back({board, state->input_channel[board], state->seen[board], state->duplicate[board],
+            state->timestamp[board], state->timestamp_corrected[board], state->timing_ns[board]});
+    }
+    return hits;
 }

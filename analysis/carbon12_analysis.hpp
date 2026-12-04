@@ -42,12 +42,13 @@ inline constexpr double kinetic_energy_max_mev = 25.0;
 struct KinematicGate {
     const char* state;       // Matches the suffix of kinema/alpha_12C_<state>.txt.
     double half_width_mev;
+    const char* branch_label; // Identifier used in per-particle ROOT gate branches.
 };
 inline constexpr std::array<KinematicGate, 4> kinematic_gates{{
-    {"g.s", 0.3},
-    {"4.44", 0.3},
-    {"7.65", 0.3},
-    {"9.65", 0.3},
+    {"g.s", 0.3, "gs"},
+    {"4.44", 0.3, "4p44"},
+    {"7.65", 0.3, "7p65"},
+    {"9.65", 0.3, "9p65"},
 }};
 // Category 0: All reconstructed Junction particles. Category 1: Junction waveform present.
 inline constexpr std::array<const char*, 2> waveform_suffix{"", "_with_waveform"};

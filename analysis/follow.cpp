@@ -1,6 +1,8 @@
 #include "inc/analysis_output.hpp"
 #include "inc/wave_splits.hpp"
 #include "inc/analyzer.hpp"
+#include "inc/event_analysis.hpp"
+#include "analysis_config.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/online_monitor.hpp"
 #include "inc/input_waveform.hpp"
@@ -51,10 +53,10 @@ class FollowRun {
 public:
     FollowRun(const DetectorLut& lut, const std::set<int>& modules, bool build, int port,
               const std::string& address, int reference_module)
-        : lut(lut), build(build), reference_module(reference_module), silicon("calib/silicon/param/run0079/calib_param.txt", build),
+        : lut(lut), build(build), reference_module(reference_module), silicon(analysis_config::silicon_calibration, build),
           reference(modules, lut), labr("ROSPHERE", "labr", detector_ids(), build,
-              "calib/labr/param/run0067_run0076/calib_param.txt", cebr_detector_ids(lut)),
-          bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, true)
+              analysis_config::rosphere_calibration, cebr_detector_ids(lut)),
+          bgo("BGO", "bgo", detector_ids()), monitor(port, address, build, silicon, reference, labr, bgo, event_analysis, true)
     {
         monitor.register_beam(beam);
         if (build) {
@@ -177,12 +179,10 @@ public:
             if (build) {
                 enqueue(std::move(signal));
             } else {
-                clear_event();
+                event_analysis.begin_event();
                 analyze(signal);
-                if (output_tree) {
-                    reference.finalize_event(false);
-                    fill_output();
-                }
+                event_analysis.analyze(false, -1, signal.time.timestamp_ns);
+                fill_output();
             }
         }
     }
@@ -200,7 +200,7 @@ public:
 
     void write_histograms(TFile& file)
     {
-        write_analysis_histograms(file, beam, silicon, labr, bgo, reference, builder.get());
+        write_analysis_histograms(file, beam, silicon, labr, bgo, reference, builder.get(), event_analysis);
     }
 
     void display_results() { monitor.wait_for_interrupt(signal_count); }
@@ -219,7 +219,7 @@ private:
     static std::set<int> detector_ids()
     {
         std::set<int> ids;
-        for (int id = 0; id < 25; ++id) ids.insert(id);
+        for (int id = 0; id < analysis_config::scintillator_detector_count; ++id) ids.insert(id);
         return ids;
     }
 
@@ -244,14 +244,6 @@ private:
         return true;
     }
 
-    void clear_event()
-    {
-        silicon.clear_event();
-        reference.clear_event();
-        labr.clear_event();
-        bgo.clear_event();
-    }
-
     void fill_output()
     {
         if (output_tree && output_tree->Fill() < 0) throw std::runtime_error("Cannot write output event");
@@ -259,26 +251,8 @@ private:
 
     void analyze(const Signal& signal)
     {
-        const auto& h = signal.time;
-        const auto& info = signal.info;
-        switch (static_cast<DetectorType>(signal.address.detector_type)) {
-        case DetectorType::Silicon:
-            silicon.analyze(signal.address, h, signal.adc, info, signal.waveform);
-            break;
-        case DetectorType::CeBr:
-        case DetectorType::LaBr:
-            labr.analyze(signal.address.detector_seg, signal.address.detector_ch, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
-            break;
-        case DetectorType::BGO:
-            bgo.analyze(signal.address.detector_seg, signal.address.detector_ch, h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.adc);
-            break;
-        case DetectorType::ReferenceSignal:
-            reference.analyze(h.module, h.channel, h.timestamp_ns, h.corrected_ns, signal.waveform);
-            break;
-        default:
-            if (output_tree) silicon.store_unhandled_hit(h, signal.adc, info, signal.waveform);
-            break;
-        }
+        event_analysis.analyze_hit(signal.address, signal.time, signal.adc, signal.info,
+                                   signal.waveform, output_tree != nullptr);
     }
 
     void enqueue(Signal signal)
@@ -319,7 +293,7 @@ private:
 
     void emit_event()
     {
-        clear_event();
+        event_analysis.begin_event();
         times.clear();
         trigger_index = -1;
         for (const auto& signal : pending) {
@@ -329,17 +303,7 @@ private:
             analyze(signal);
             times.push_back(signal.time);
         }
-        silicon.fill_ohmic_trigger_timing(trigger_index);
-        labr.fill_reference_timing(reference);
-        silicon.reconstruct_event();
-        const double event_time = times.front().timestamp_ns;
-        silicon.normalize_alpha_yield(beam.pulse_count_at(event_time), beam.elapsed_seconds_at(event_time));
-        labr.fill_kinema_spectra(silicon.kinematic_gates());
-        labr.fill_alpha_kinema(silicon.kinematic_gates(), reference);
-        labr.match_bgo(bgo);
-        if (reference.finalize_event(true)) {
-            silicon.fill_time_resolution(reference);
-        }
+        event_analysis.analyze(true, trigger_index, times.front().timestamp_ns);
         fill_output();
         builder->record_coincidence(event_count++, anchor, times, silicon.size(), labr.size(), bgo.size());
         pending.clear();
@@ -357,6 +321,7 @@ private:
     ScintillatorAnalysis labr, bgo;
     std::unique_ptr<EventBuilder> builder;
     BeamMonitor beam;
+    EventAnalysis event_analysis{silicon, labr, bgo, reference, beam};
     std::map<std::string, Long64_t> beam_rows_by_file;
     OnlineMonitor monitor;
     std::map<int, int> ref_channels;

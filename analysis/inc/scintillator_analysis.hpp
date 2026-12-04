@@ -2,6 +2,7 @@
 
 #include "../carbon12_analysis.hpp"
 #include "detector_lookup.hpp"
+#include "event_data.hpp"
 
 #include <RtypesCore.h>
 
@@ -34,6 +35,7 @@ public:
     void fill_alpha_kinema(const carbon12::GateFlags& gates, const ReferenceAnalysis& reference);
     void match_bgo(const ScintillatorAnalysis& bgo);
     int size() const;
+    std::vector<ScintillatorHit> event_hits() const;
     void write(TDirectory& output) const;
     void register_histograms(THttpServer& server) const;
     void reset_histograms();

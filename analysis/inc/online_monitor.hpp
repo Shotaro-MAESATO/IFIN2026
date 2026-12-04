@@ -1,4 +1,5 @@
 #include "beam_monitor.hpp"
+#include "event_analysis.hpp"
 #pragma once
 
 #include "event_builder.hpp"
@@ -35,11 +36,12 @@ public:
     OnlineMonitor(int port, const std::string& address, bool build_events,
                   ana::SiliconAnalysis& silicon,
                   ana::ReferenceAnalysis& reference, ana::ScintillatorAnalysis& labr,
-                  ana::ScintillatorAnalysis& bgo, bool follow = false)
+                  ana::ScintillatorAnalysis& bgo, ana::EventAnalysis& event_analysis, bool follow = false)
         : silicon(silicon),
           reference(reference),
           labr(labr),
           bgo(bgo),
+          event_analysis(event_analysis),
           server(server_options(port, address).c_str()),
           url("http://" + (address.empty() ? "127.0.0.1" : address) + ":" + std::to_string(port) + "/")
     {
@@ -83,6 +85,7 @@ public:
 
     void register_beam(BeamMonitor& beam)
     {
+        beam_monitor = &beam;
         beam.visit([&](TH1& hist) {
             if (!server.Register("beam", &hist)) throw std::runtime_error("Cannot register beam histogram");
         });
@@ -90,6 +93,7 @@ public:
 
     void register_event_build_histograms(ana::EventBuilder& builder)
     {
+        event_builder = &builder;
         const auto& coin_directory = builder.histogram_directory();
         const auto stats_directory = online_event_build_directory(coin_directory);
         auto register_histogram = [&](const char* directory, TH1& histogram) {
@@ -141,6 +145,7 @@ private:
         labr.register_histograms(server);
         bgo.register_histograms(server);
         reference.register_histograms(server);
+        event_analysis.register_histograms(server);
     }
 
     static std::string server_options(int port, const std::string& address)
@@ -174,6 +179,11 @@ private:
             reference.reset_histograms();
             labr.reset_histograms();
             bgo.reset_histograms();
+            event_analysis.reset_histograms();
+            if (beam_monitor) beam_monitor->reset_histograms();
+            if (event_builder) {
+                event_builder->visit_histograms([](const char*, TH1& histogram) { histogram.Reset("ICES"); });
+            }
             reset_request.SetTitle("");
             std::cerr << "Online analysis histograms reset\n";
         }
@@ -183,6 +193,9 @@ private:
     ana::ReferenceAnalysis& reference;
     ana::ScintillatorAnalysis& labr;
     ana::ScintillatorAnalysis& bgo;
+    EventAnalysis& event_analysis;
+    BeamMonitor* beam_monitor = nullptr;
+    EventBuilder* event_builder = nullptr;
     TNamed reset_request{"reset_request", ""};
     OnlineHttpServer server;
     std::string url;

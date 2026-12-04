@@ -44,7 +44,19 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<int> junction_index_si;
     // std::vector<int> junction_neighbor_index_si;
     // std::vector<int> ohmic_index_si;
+    // Adopted reconstructed energy is the summed Junction energy.
     // std::vector<double> reco_energy_mev_si;
+    // std::vector<double> junction_energy_mev_si;
+    // std::vector<double> ohmic_energy_mev_si;
+    // std::vector<double> theta_deg_si;
+    // std::vector<double> excitation_mev_si;
+    // std::vector<bool> alpha_gate_si;
+    // std::vector<bool> kinema_gate_gs_si;
+    // std::vector<bool> kinema_gate_4p44_si;
+    // std::vector<bool> kinema_gate_7p65_si;
+    // std::vector<bool> kinema_gate_9p65_si;
+    // Bool_t event_alpha_gate_si = false;
+    // std::vector<bool> event_kinema_gate_si;
     // std::vector<double> reco_radius_mm_si;
     // std::vector<double> reco_phi_rad_si;
 
@@ -81,6 +93,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // Bool_t ref_all1 = false;
     // Bool_t refall_labr = false;
     // std::unique_ptr<Bool_t[]> duplicate_ref;
+    // std::unique_ptr<Int_t[]> channel_ref;
     // std::unique_ptr<Double_t[]> ts_ns_ref;
     // std::unique_ptr<Double_t[]> ts_corr_ns_ref;
     // std::unique_ptr<Double_t[]> timing_ns_ref;
@@ -131,6 +144,27 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("junction_neighbor_index_si", &junction_neighbor_index_si_ptr);
     // auto* ohmic_index_si_ptr = &ohmic_index_si;
     // bind("ohmic_index_si", &ohmic_index_si_ptr);
+    // bind("event_alpha_gate_si", &event_alpha_gate_si);
+    // auto* junction_energy_mev_si_ptr = &junction_energy_mev_si;
+    // bind("junction_energy_mev_si", &junction_energy_mev_si_ptr);
+    // auto* ohmic_energy_mev_si_ptr = &ohmic_energy_mev_si;
+    // bind("ohmic_energy_mev_si", &ohmic_energy_mev_si_ptr);
+    // auto* theta_deg_si_ptr = &theta_deg_si;
+    // bind("theta_deg_si", &theta_deg_si_ptr);
+    // auto* excitation_mev_si_ptr = &excitation_mev_si;
+    // bind("excitation_mev_si", &excitation_mev_si_ptr);
+    // auto* alpha_gate_si_ptr = &alpha_gate_si;
+    // bind("alpha_gate_si", &alpha_gate_si_ptr);
+    // auto* kinema_gate_gs_si_ptr = &kinema_gate_gs_si;
+    // bind("kinema_gate_gs_si", &kinema_gate_gs_si_ptr);
+    // auto* kinema_gate_4p44_si_ptr = &kinema_gate_4p44_si;
+    // bind("kinema_gate_4p44_si", &kinema_gate_4p44_si_ptr);
+    // auto* kinema_gate_7p65_si_ptr = &kinema_gate_7p65_si;
+    // bind("kinema_gate_7p65_si", &kinema_gate_7p65_si_ptr);
+    // auto* kinema_gate_9p65_si_ptr = &kinema_gate_9p65_si;
+    // bind("kinema_gate_9p65_si", &kinema_gate_9p65_si_ptr);
+    // auto* event_kinema_gate_si_ptr = &event_kinema_gate_si;
+    // bind("event_kinema_gate_si", &event_kinema_gate_si_ptr);
     // auto* reco_energy_mev_si_ptr = &reco_energy_mev_si;
     // bind("reco_energy_mev_si", &reco_energy_mev_si_ptr);
     // auto* reco_radius_mm_si_ptr = &reco_radius_mm_si;
@@ -213,6 +247,8 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("refall_labr", &refall_labr);
     // duplicate_ref = std::make_unique<Bool_t[]>(board_count("duplicate_ref"));
     // bind("duplicate_ref", duplicate_ref.get());
+    // channel_ref = std::make_unique<Int_t[]>(board_count("channel_ref"));
+    // bind("channel_ref", channel_ref.get());
     // ts_ns_ref = std::make_unique<Double_t[]>(board_count("ts_ns_ref"));
     // bind("ts_ns_ref", ts_ns_ref.get());
     // ts_corr_ns_ref = std::make_unique<Double_t[]>(board_count("ts_corr_ns_ref"));
