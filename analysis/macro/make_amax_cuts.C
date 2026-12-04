@@ -9,7 +9,9 @@
 #include <TString.h>
 
 #include <TSystem.h>
+#include <cerrno>
 #include <poll.h>
+#include <termios.h>
 #include <unistd.h>
 #include <cmath>
 #include <filesystem>
@@ -18,6 +20,32 @@
 #include <stdexcept>
 
 namespace {
+class SingleKeyInput {
+public:
+    SingleKeyInput()
+    {
+        if (!isatty(STDIN_FILENO)) return;
+        if (tcgetattr(STDIN_FILENO, &original_) != 0)
+            throw std::runtime_error("Cannot read terminal settings.");
+        auto mode = original_;
+        mode.c_lflag &= ~(ICANON | ECHO);
+        mode.c_cc[VMIN] = 1;
+        mode.c_cc[VTIME] = 0;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &mode) != 0)
+            throw std::runtime_error("Cannot enable single-key input.");
+        active_ = true;
+    }
+
+    ~SingleKeyInput()
+    {
+        if (active_) tcsetattr(STDIN_FILENO, TCSANOW, &original_);
+    }
+
+private:
+    termios original_{};
+    bool active_ = false;
+};
+
 TH1* draw_amax_channel(TFile& input, TFile* cuts, int seg, int ch)
 {
     const TString path = Form("silicon/amax_energy/seg%d/ch%d_soft", seg, ch);
@@ -55,6 +83,7 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
     TFile cuts(cut_path.c_str(), "UPDATE");
     if (cuts.IsZombie()) return;
 
+    SingleKeyInput keyboard;
     auto* canvas = new TCanvas("", "Amax cut editor", 1000, 700);
     for (int seg = sequential ? 1 : segment; seg <= (sequential ? 4 : segment); ++seg) {
         for (int ch = sequential ? 0 : channel; ch <= (sequential ? 15 : channel); ++ch) {
@@ -70,7 +99,7 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
             if (can_draw) gROOT->SetEditorMode("CutG");
             std::cout << "Seg" << seg << " Ch" << ch
                       << (can_draw ? " | Click to draw, double-click to save." : " | Empty histogram.")
-                      << " Enter: next | q + Enter: quit" << std::endl;
+                      << " Terminal: q or Enter to skip, Q to quit." << std::endl;
             while (true) {
                 gSystem->ProcessEvents();
                 if (!gROOT->GetListOfCanvases()->FindObject(canvas)) return;
@@ -79,9 +108,11 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
                     pollfd terminal{STDIN_FILENO, POLLIN, 0};
                     const int ready = poll(&terminal, 1, 25);
                     if (ready == 0) continue;
-                    std::string command;
-                    if (ready < 0 || !std::getline(std::cin, command) || command == "q") return;
-                    if (command.empty()) break;
+                    if (ready < 0 && errno == EINTR) continue;
+                    char key;
+                    if (ready < 0 || read(STDIN_FILENO, &key, 1) != 1) return;
+                    if (key == 'Q') return;
+                    if (key == 'q' || key == '\n' || key == '\r') break;
                     continue;
                 }
                 if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0)) return;
@@ -97,7 +128,7 @@ void make_amax_cuts(int run, int segment = -1, int channel = -1)
                 canvas->Modified();
                 canvas->Update();
                 std::cout << "Saved " << cut->GetName() << std::endl;
-                if (!sequential) return;
+                break;
             }
         }
     }
