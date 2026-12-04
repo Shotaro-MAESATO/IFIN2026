@@ -136,8 +136,8 @@ int main(int argc, char* argv[])
             online_address = detect_lan_address();
         }
         if (wave_run >= 0) {
-            if (follow || !online_port || paths.size() != 1) return usage();
-            return ana::analyze_wave_run(wave_run, paths.front(), build_events, online_port,
+            if (follow || !online_port || paths.size() > 1) return usage();
+            return ana::analyze_wave_run(wave_run, paths.empty() ? "" : paths.front(), build_events, online_port,
                                          online_address, verbose_level, save_waveforms);
         }
         if (follow) {

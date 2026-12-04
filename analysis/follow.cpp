@@ -367,11 +367,16 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
     const auto lut = load_all_module_luts("lut/modules.txt", &modules, &reference_module);
     FollowRun analysis(lut, modules, build_events, port, address, reference_module);
     const auto files = find_splits(ana::default_wave_directory());
-    OnlineOutput staging(output.c_str());
-    TFile file(staging.path().c_str(), "CREATE");
-    if (file.IsZombie()) throw std::runtime_error("Cannot create output: " + output);
-    TTree tree("tree", build_events ? "Built coincidence events" : "Individual signals");
-    analysis.attach_output(tree, save_waveforms && verbose == 1, save_waveforms);
+    std::unique_ptr<OnlineOutput> staging;
+    std::unique_ptr<TFile> file;
+    std::unique_ptr<TTree> tree;
+    if (!output.empty()) {
+        staging = std::make_unique<OnlineOutput>(output.c_str());
+        file = std::make_unique<TFile>(staging->path().c_str(), "CREATE");
+        if (file->IsZombie()) throw std::runtime_error("Cannot create output: " + output);
+        tree = std::make_unique<TTree>("tree", build_events ? "Built coincidence events" : "Individual signals");
+        analysis.attach_output(*tree, save_waveforms && verbose == 1, save_waveforms);
+    }
 
     // Buffer file names during startup alignment, then replay them once in split order.
     std::vector<std::filesystem::path> startup;
@@ -407,16 +412,18 @@ int analyze_wave_run(int run, const std::string& output, bool build_events, int 
         if (analysis.needs_alignment()) throw std::runtime_error("Insufficient reference signals for alignment");
         analysis.finish();
     } catch (const AnalysisInterrupted&) {
-        std::cerr << "Saving completed events: " << tree.GetEntries() << '\n';
+        std::cerr << "Online analysis interrupted\n";
     }
-    std::cerr << "Writing ROOT output: " << output << std::endl;
-    analysis.write_histograms(file);
-    if (file.WriteTObject(&tree) <= 0) throw std::runtime_error("Cannot write output tree");
-    tree.SetDirectory(nullptr);
-    file.Close();
-    if (file.TestBit(TFile::kWriteError)) throw std::runtime_error("Cannot write output: " + output);
-    staging.publish();
-    std::cerr << "Saved: " << output << std::endl;
+    if (file) {
+        std::cerr << "Writing ROOT output: " << output << std::endl;
+        analysis.write_histograms(*file);
+        if (file->WriteTObject(tree.get()) <= 0) throw std::runtime_error("Cannot write output tree");
+        tree->SetDirectory(nullptr);
+        file->Close();
+        if (file->TestBit(TFile::kWriteError)) throw std::runtime_error("Cannot write output: " + output);
+        staging->publish();
+        std::cerr << "Saved: " << output << std::endl;
+    }
     if (!analysis_interrupted) analysis.display_results();
     return 0;
 }

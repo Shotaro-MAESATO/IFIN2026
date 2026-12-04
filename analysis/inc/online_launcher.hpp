@@ -63,14 +63,13 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
         ? " --bind " + quote_shell_argument(bind_address) : std::string();
     std::string input_argument = quote_shell_argument(input);
     if (wave_input) {
-        fs::create_directories(directory / "rootfile");
         input_argument = "--wave-run " + std::to_string(run_number);
     }
     const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
         + (save_waveforms ? " --wave" : "")
         + " --verbose " + std::to_string(verbose_level) + " "
-        + input_argument + " " + quote_shell_argument(output);
+        + input_argument + (wave_input ? "" : " " + quote_shell_argument(output));
     const int status = gSystem->Exec(command.c_str());
     if (status != 0 && !interrupted_command(status)) {
         throw std::runtime_error("Online analyzer stopped with an error");

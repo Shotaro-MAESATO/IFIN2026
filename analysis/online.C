@@ -1,11 +1,9 @@
 #include "inc/online_launcher.hpp"
 
-// Numbered runs write a ROOT file. Argument 2 selects singles (false) or built events (true).
-// .x online.C(66, true, 5955)                   // Omit waveform branches (default).
-// .x online.C(66, true, 5955, "", "", 0, true)  // Save original Si and ref waveforms.
-// .x online.C(66, true, 5955, "", "", 1, true)  // Also save processed waveforms.
-// Empty arguments 4 and 5 use the default output path and server address.
-// Argument 7 controls waveform storage. CFD and other waveform analyses run either way.
+// Numbered runs display live histograms without creating an output ROOT file.
+// Argument 2 selects singles (false) or built events (true).
+// .x online.C(178, true, 2929)
+// Legacy output and waveform-storage arguments are accepted for compatibility.
 void online(int run_number = 20, bool build_events = false, int port = 5955,
             const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool save_waveforms = false)
 {
