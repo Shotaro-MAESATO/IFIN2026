@@ -57,6 +57,9 @@ struct ReferenceAnalysis::State {
     std::vector<Long64_t> signals;
     std::vector<Long64_t> events_with_multiple;
     bool ref_all1 = false;
+    bool refall_labr = false;
+    // Counts include every reference channel on a board serving LaBr or CeBr.
+    std::map<int, unsigned int> labr_board_ref_counts;
 
     double extract_timing_samples(const std::vector<Short_t>& waveform, int board, bool save)
     {
@@ -102,7 +105,11 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
     : state(std::make_unique<State>(modules))
 {
     for (const auto& [module_channel, address] : lut) {
-        if (address.detector_type == static_cast<int>(DetectorType::ReferenceSignal)) {
+        const auto type = static_cast<DetectorType>(address.detector_type);
+        if (type == DetectorType::LaBr || type == DetectorType::CeBr) {
+            state->labr_board_ref_counts.try_emplace(module_channel.first, 0);
+        }
+        if (type == DetectorType::ReferenceSignal) {
             const auto [module, channel] = module_channel;
             if (address.detector_seg != module || address.detector_ch != channel) {
                 throw std::runtime_error("Invalid reference signal address for module "
@@ -146,6 +153,7 @@ void ReferenceAnalysis::add_branches(TTree& tree, bool save_processed_waveforms,
 {
     const auto extent = "[" + std::to_string(state->board_slots) + "]";
     if (!tree.Branch("ref_all1", &state->ref_all1, "ref_all1/O")
+        || !tree.Branch("refall_labr", &state->refall_labr, "refall_labr/O")
         || !tree.Branch("duplicate_ref", state->duplicate.get(), ("duplicate_ref" + extent + "/O").c_str())
         || !tree.Branch("ts_ns_ref", state->timestamp.data(), ("ts_ns_ref" + extent + "/D").c_str())
         || !tree.Branch("ts_corr_ns_ref", state->timestamp_corrected.data(),
@@ -182,6 +190,8 @@ void ReferenceAnalysis::clear_event()
     std::fill(state->timestamp_corrected.begin(), state->timestamp_corrected.end(), missing);
     std::fill(state->seen.begin(), state->seen.end(), false);
     state->ref_all1 = false;
+    state->refall_labr = false;
+    for (auto& item : state->labr_board_ref_counts) item.second = 0;
     for (auto& [address, count] : state->reference_counts) {
         count = 0;
     }
@@ -193,6 +203,8 @@ void ReferenceAnalysis::analyze(int board, int channel, double timestamp_ns, dou
 {
     auto& count = state->reference_counts.at({board, channel});
     ++count;
+    auto labr_board = state->labr_board_ref_counts.find(board);
+    if (labr_board != state->labr_board_ref_counts.end()) ++labr_board->second;
     ++state->signals.at(board);
     if (count > 1 && !state->duplicate[board]) {
         state->duplicate[board] = true;
@@ -227,6 +239,9 @@ bool ReferenceAnalysis::finalize_event(bool build_events)
         duplicate |= count > 1;
     }
     state->ref_all1 = !missing && !duplicate;
+    const auto& counts = state->labr_board_ref_counts;
+    state->refall_labr = !counts.empty() && std::all_of(counts.begin(), counts.end(),
+        [](const auto& board) { return board.second == 1; });
     if (build_events) {
         // Count duplicates as Multi even if another board is missing.
         int status = 0;

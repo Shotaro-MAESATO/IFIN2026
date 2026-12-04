@@ -79,6 +79,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
 
     // Reference signals.
     // Bool_t ref_all1 = false;
+    // Bool_t refall_labr = false;
     // std::unique_ptr<Bool_t[]> duplicate_ref;
     // std::unique_ptr<Double_t[]> ts_ns_ref;
     // std::unique_ptr<Double_t[]> ts_corr_ns_ref;
@@ -209,6 +210,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
 
     // Reference signals.
     // bind("ref_all1", &ref_all1);
+    // bind("refall_labr", &refall_labr);
     // duplicate_ref = std::make_unique<Bool_t[]>(board_count("duplicate_ref"));
     // bind("duplicate_ref", duplicate_ref.get());
     // ts_ns_ref = std::make_unique<Double_t[]>(board_count("ts_ns_ref"));
