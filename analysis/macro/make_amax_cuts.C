@@ -1,4 +1,4 @@
-// From analysis: .x macro/make_amax_cuts.C(184)       // Overview.
+// From analysis: .x macro/make_amax_cuts.C(184)       // Step through Seg1-4, Ch0-15.
 //                .x macro/make_amax_cuts.C(184, 1, 0) // Edit Seg1 Ch0.
 #include <TCanvas.h>
 #include <TCutG.h>
@@ -8,6 +8,9 @@
 #include <TROOT.h>
 #include <TString.h>
 
+#include <TSystem.h>
+#include <poll.h>
+#include <unistd.h>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -32,58 +35,72 @@ TH1* draw_amax_channel(TFile& input, TFile* cuts, int seg, int ch)
 
 void make_amax_cuts(int run, int segment = -1, int channel = -1)
 {
-    const bool overview = segment == -1 && channel == -1;
-    if (run < 0 || run > 9999 || (!overview && (segment < 1 || segment > 5 || channel < 0 || channel > 15)))
+    const bool sequential = segment == -1 && channel == -1;
+    if (run < 0 || run > 9999 || (!sequential && (segment < 1 || segment > 5 || channel < 0 || channel > 15)))
     {
         std::cerr << "Use (run, segment 1-5, channel 0-15), e.g. .x macro/make_amax_cuts.C(184,1,0) for Seg1 Ch0.\n";
         return;
     }
-    if (!overview && gROOT->IsBatch())
-        throw std::runtime_error("Draw the cut in interactive ROOT.");
+    if (gROOT->IsBatch()) {
+        std::cerr << "Use interactive ROOT to draw cuts.\n";
+        return;
+    }
 
     TDirectory::TContext restore;
     const TString input_path = Form("rootfile/event%04d.root", run);
     const std::filesystem::path cut_path = Form("cutg/amax_cuts_run%04d.root", run);
     TFile input(input_path);
-    if (input.IsZombie()) throw std::runtime_error(std::string("Cannot open ") + input_path.Data());
-    std::unique_ptr<TFile> cuts;
-    if (std::filesystem::exists(cut_path)) {
-        cuts.reset(TFile::Open(cut_path.c_str()));
-        if (!cuts || cuts->IsZombie()) throw std::runtime_error("Cannot read saved cuts.");
-    }
-    if (overview) {
-        for (int seg = 1; seg <= 5; ++seg) {
-            const TString name = Form("amax_run%04d_seg%d", run, seg);
-            auto* canvas = dynamic_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject(name));
-            if (canvas) canvas->Clear();
-            else canvas = new TCanvas(name, name, 1200, 900);
-            canvas->Divide(4, 4);
-            for (int ch = 0; ch < 16; ++ch) {
-                canvas->cd(ch + 1);
-                draw_amax_channel(input, cuts.get(), seg, ch);
-            }
-            canvas->Update();
-        }
-        return;
-    }
-
-    auto* canvas = new TCanvas("", Form("Run %04d Seg%d Ch%d", run, segment, channel), 1000, 700);
-    auto* view = draw_amax_channel(input, cuts.get(), segment, channel);
-    cuts.reset();
-    canvas->Update();
-    if (view->GetEntries() == 0) throw std::runtime_error("Empty histogram; no cut saved.");
-    std::cout << "Click around the region, then double-click to close the polygon." << std::endl;
-    auto* cut = dynamic_cast<TCutG*>(canvas->WaitPrimitive("CUTG", "CutG"));
-    if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0))
-        throw std::runtime_error("Incomplete polygon; no cut saved.");
-    cut->SetName(Form("cut_seg%d_ch%d", segment, channel));
-    cut->SetVarX("energy_hard");
-    cut->SetVarY("amax");
-    cut->SetLineColor(kRed + 1);
-    cut->SetLineWidth(2);
+    if (input.IsZombie()) return;
     std::filesystem::create_directories(cut_path.parent_path());
-    TFile output(cut_path.c_str(), "UPDATE");
-    if (output.IsZombie() || cut->Write(nullptr, TObject::kOverwrite) <= 0)
-        throw std::runtime_error("Cannot write cut.");
-    std::cout << "Saved " << cut->GetName() << " in " << cut_path << std::endl;
+    TFile cuts(cut_path.c_str(), "UPDATE");
+    if (cuts.IsZombie()) return;
+
+    auto* canvas = new TCanvas("", "Amax cut editor", 1000, 700);
+    for (int seg = sequential ? 1 : segment; seg <= (sequential ? 4 : segment); ++seg) {
+        for (int ch = sequential ? 0 : channel; ch <= (sequential ? 15 : channel); ++ch) {
+            canvas->Clear();
+            canvas->cd();
+            canvas->SetTitle(Form("Run %04d Seg%d Ch%d", run, seg, ch));
+            auto* view = draw_amax_channel(input, &cuts, seg, ch);
+            canvas->Update();
+            while (true) {
+                if (sequential) {
+                    std::cout << "Seg" << seg << " Ch" << ch
+                              << " | c + Enter: draw cut | Enter: next | q + Enter: quit" << std::endl;
+                    // Service GUI events while waiting for a line in the ROOT terminal.
+                    pollfd terminal{STDIN_FILENO, POLLIN, 0};
+                    int ready;
+                    while ((ready = poll(&terminal, 1, 50)) == 0) {
+                        gSystem->ProcessEvents();
+                        if (!gROOT->GetListOfCanvases()->FindObject(canvas)) return;
+                    }
+                    std::string command;
+                    if (ready < 0 || !std::getline(std::cin, command) || command == "q") return;
+                    if (command.empty()) break;
+                    if (command != "c") continue;
+                }
+                if (view->GetEntries() == 0) {
+                    std::cout << "Empty histogram." << std::endl;
+                    if (!sequential) return;
+                    continue;
+                }
+                std::cout << "Click around the region; double-click to save." << std::endl;
+                auto* cut = dynamic_cast<TCutG*>(canvas->WaitPrimitive("CUTG", "CutG"));
+                if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0)) return;
+                cut->SetName(Form("cut_seg%d_ch%d", seg, ch));
+                cut->SetVarX("energy_hard");
+                cut->SetVarY("amax");
+                cut->SetLineColor(kRed + 1);
+                cut->SetLineWidth(2);
+                cuts.cd();
+                if (cut->Write(nullptr, TObject::kOverwrite) <= 0) return;
+                cuts.SaveSelf(true);
+                cuts.Flush();
+                canvas->Modified();
+                canvas->Update();
+                std::cout << "Saved " << cut->GetName() << std::endl;
+                if (!sequential) return;
+            }
+        }
+    }
 }
