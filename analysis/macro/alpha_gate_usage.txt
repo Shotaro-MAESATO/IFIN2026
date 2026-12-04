@@ -20,9 +20,9 @@ alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
 kinema includes all reconstructed Junction particles.
 kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
 kinema_with_waveform additionally requires a waveform.
-analysis/alpha_kinema/h_12C_Ex_alpha_kinema additionally requires any
+analysis/12C_Ex/h_12C_Ex_alpha_kinema additionally requires any
 theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
-h_12C_444_vs_beam_count has cumulative beam pulses on X and the integral
+beam/h_12C_444_vs_beam_count has cumulative beam pulses on X and the integral
 of h_12C_Ex_with_waveform over 4.44 +/- 0.4 MeV on Y.
 Bin contents store cumulative counts, with sqrt(N) errors.
 The latest value overwrites the same beam-count bin.
@@ -30,8 +30,15 @@ Offline input is read before analysis, so its beam total is already known
 and the final cumulative value occupies one bin.
 Axis settings and the excitation interval are in carbon12_analysis.hpp.
 
-analysis/alpha_kinema/ROSPHERE contains summed gamma energy and hit-minus-ref
+analysis/gamma_with_alpha_kinema_gate/sum contains summed gamma energy and hit-minus-ref
 timing for events with at least one alpha-plus-kinematics accepted particle.
 Each ROSPHERE hit is filled once per event. Timing uses the same module's
 corrected reference timestamp, including the reference advance correction.
 Missing references skip timing only. No gamma-energy gate is applied.
+
+Directory layout:
+beam: beam monitors and 4.44 MeV counts versus beam pulses.
+analysis/kinematics: ordinary and alpha-gated kinematics.
+analysis/12C_Ex: excitation spectra.
+analysis/gamma_with_alpha_kinema_gate/<state>/<group>: channel gamma spectra.
+analysis/gamma_with_alpha_kinema_gate/sum: summed gamma spectrum and ref timing.

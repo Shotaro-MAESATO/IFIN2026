@@ -83,6 +83,13 @@ public:
         }
         gated_excitation.SetDirectory(nullptr);
         beam_counts.SetDirectory(nullptr);
+        beam_counts.SetOption("E1 P");
+        beam_counts.SetMarkerStyle(20);
+        beam_counts.SetMarkerSize(1.0);
+        beam_counts.SetMarkerColor(kBlue + 1);
+        beam_counts.SetLineColor(kBlue + 1);
+        beam_counts.SetStats(false);
+        beam_counts.SetMinimum(0);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
@@ -149,6 +156,9 @@ public:
         const int bin = beam_counts.FindFixBin(beam_pulses);
         beam_counts.SetBinContent(bin, count);
         beam_counts.SetBinError(bin, std::sqrt(count));
+        const int first_beam_bin = beam_counts.FindFirstBinAbove(0);
+        beam_counts.GetXaxis()->SetRange(std::max(1, (first_beam_bin > 0 ? first_beam_bin : bin) - 1),
+                                       std::min(beam_counts.GetNbinsX(), bin + 1));
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
@@ -189,13 +199,13 @@ public:
     template<class Visitor>
     void visit_histograms(Visitor visit)
     {
-        visit("analysis/alpha_kinema", gated_excitation);
-        visit("analysis", beam_counts);
-        visit("analysis", with_waveform);
-        visit("analysis", excitation_all);
-        visit("analysis", kinema_with_waveform);
-        visit("analysis", kinema_all);
-        visit("analysis", kinema_alpha);
+        visit("analysis/12C_Ex", gated_excitation);
+        visit("beam", beam_counts);
+        visit("analysis/12C_Ex", with_waveform);
+        visit("analysis/12C_Ex", excitation_all);
+        visit("analysis/kinematics", kinema_with_waveform);
+        visit("analysis/kinematics", kinema_all);
+        visit("analysis/kinematics", kinema_alpha);
     }
 
 private:

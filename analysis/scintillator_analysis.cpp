@@ -38,7 +38,7 @@ constexpr double timing_max_ns = 1000.0;
 
 struct Spectra {
     using StateSpectra = std::array<std::unique_ptr<TH1I>, ana::carbon12::kinematic_gates.size()>;
-    std::array<StateSpectra, ana::carbon12::waveform_suffix.size()> gated_energy;
+    StateSpectra gated_energy;
     std::unique_ptr<TH1I> reference_timing;
     std::unique_ptr<TH1I> adc;
     std::unique_ptr<TH1I> energy;
@@ -79,19 +79,18 @@ struct ScintillatorAnalysis::State {
     void visit(Visitor visitor) const
     {
         if (save_bgo_coincidence) {
-            visitor("analysis/alpha_kinema/ROSPHERE", alpha_energy);
-            visitor("analysis/alpha_kinema/ROSPHERE", alpha_timing);
+            visitor("analysis/gamma_with_alpha_kinema_gate/sum", alpha_energy);
+            visitor("analysis/gamma_with_alpha_kinema_gate/sum", alpha_timing);
         }
         for (const auto& [id, spectrum] : spectra) {
             const auto group = directory + "/" + group_names[id / 5];
             visitor(group + "/adc", *spectrum.adc);
             visitor(group + "/energy", *spectrum.energy);
-            for (size_t category = 0; category < spectrum.gated_energy.size(); ++category) {
-                const auto directory = std::string("analysis/kinema_gate") + carbon12::waveform_suffix[category];
-                const auto& states = spectrum.gated_energy[category];
-                for (size_t i = 0; i < states.size(); ++i) {
-                    if (states[i]) visitor(directory + "/" + carbon12::kinematic_gates[i].state
-                                           + "/" + group_names[id / 5], *states[i]);
+            for (size_t i = 0; i < spectrum.gated_energy.size(); ++i) {
+                if (spectrum.gated_energy[i]) {
+                    visitor(std::string("analysis/gamma_with_alpha_kinema_gate/")
+                        + carbon12::kinematic_gates[i].state + "/" + group_names[id / 5],
+                        *spectrum.gated_energy[i]);
                 }
             }
             if (spectrum.reference_timing) visitor(group + "/time_resolution", *spectrum.reference_timing);
@@ -170,19 +169,16 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
             energy_bins, energy_min, energy_max);
         spectrum.energy->SetDirectory(nullptr);
         if (state->save_bgo_coincidence) {
-            for (size_t category = 0; category < spectrum.gated_energy.size(); ++category) {
-                const auto suffix = carbon12::waveform_suffix[category];
-                for (size_t i = 0; i < carbon12::kinematic_gates.size(); ++i) {
-                    const auto& gate = carbon12::kinematic_gates[i];
-                    const auto name = energy_name + "_gate_" + gate.state + suffix;
-                    std::ostringstream label;
-                    label << title << ", kinema" << suffix << " " << gate.state << " +/- "
-                          << gate.half_width_mev << " MeV;Energy [MeV];Hits";
-                    auto& hist = spectrum.gated_energy[category][i];
-                    hist = std::make_unique<TH1I>(name.c_str(), label.str().c_str(),
-                                                  energy_bins, energy_min, energy_max);
-                    hist->SetDirectory(nullptr);
-                }
+            for (size_t i = 0; i < carbon12::kinematic_gates.size(); ++i) {
+                const auto& gate = carbon12::kinematic_gates[i];
+                const auto name = energy_name + "_alpha_kinema_gate_" + gate.state;
+                std::ostringstream label;
+                label << title << ", alpha + kinema " << gate.state << " +/- "
+                      << gate.half_width_mev << " MeV;Energy [MeV];Hits";
+                auto& hist = spectrum.gated_energy[i];
+                hist = std::make_unique<TH1I>(name.c_str(), label.str().c_str(),
+                                              energy_bins, energy_min, energy_max);
+                hist->SetDirectory(nullptr);
             }
             const auto timing_name = prefix + "_dt_ref_" + number;
             spectrum.reference_timing = std::make_unique<TH1I>(
@@ -276,10 +272,8 @@ void ScintillatorAnalysis::fill_kinema_spectra(const carbon12::GateFlags& gates)
     for (size_t i = 0; i < state->energy.size(); ++i) {
         if (!std::isfinite(state->energy[i])) continue;
         auto& spectra = state->spectra.at(state->detector[i]).gated_energy;
-        for (size_t category = 0; category < gates.size(); ++category) {
-            for (size_t gate = 0; gate < gates[category].size(); ++gate) {
-                if (gates[category][gate]) spectra[category][gate]->Fill(state->energy[i]);
-            }
+        for (size_t gate = 0; gate < gates[0].size(); ++gate) {
+            if (gates[0][gate]) spectra[gate]->Fill(state->energy[i]);
         }
     }
 }
