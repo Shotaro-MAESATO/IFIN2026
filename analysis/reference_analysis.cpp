@@ -111,7 +111,9 @@ ReferenceAnalysis::ReferenceAnalysis(const std::set<int>& modules, const Detecto
         }
         if (type == DetectorType::ReferenceSignal) {
             const auto [module, channel] = module_channel;
-            if (address.detector_seg != module || address.detector_ch != channel) {
+            // Reference channels are counted by the physical module/channel key.
+            // detector_ch is a LUT label and need not equal the input channel.
+            if (address.detector_seg != module) {
                 throw std::runtime_error("Invalid reference signal address for module "
                                          + std::to_string(module) + ", channel "
                                          + std::to_string(channel));
