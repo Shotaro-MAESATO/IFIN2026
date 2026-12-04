@@ -44,3 +44,7 @@ analysis/gamma_with_alpha_kinema_gate/<state>/<group>: channel gamma spectra.
 analysis/gamma_with_alpha_kinema_gate/sum: summed gamma spectrum and ref timing.
 
 Each state directory also contains its detector-summed gamma spectrum and ref timing.
+
+Elapsed-time histograms use one-second bins and display the latest 100 seconds
+(initially 0-100 s). Beam current uses the same blue markers and error bars.
+The integrated beam histogram has been removed.

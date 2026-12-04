@@ -13,12 +13,8 @@ class BeamMonitor {
     static constexpr double width = beam_config::bin_seconds;
     static_assert(charge >= 0 && width > 0 && beam_config::beam_charge_state > 0);
     TH1D rate{"h_current", charge > 0 ? "Beam current;Elapsed time [s];Beam current [pnA]"
-                                      : "Beam pulse rate;Elapsed time [s];Rate [Hz]", 256, 0, 256 * width};
-    TH1D integral{"h_integrated_charge", charge > 0 ? "Integrated beam charge;Elapsed time [s];Charge [nC]"
-                                                   : "Integrated beam pulses;Elapsed time [s];Pulses", 256, 0, 256 * width};
+                                      : "Beam pulse rate;Elapsed time [s];Rate [Hz]", beam_config::elapsed_display_bins, 0, beam_config::elapsed_display_bins * width};
     std::optional<double> origin_ns;
-    int last_bin = 0;
-    double total = 0;
     double pulses = 0;
     double elapsed = 0;
     std::vector<double> pulse_times;
@@ -27,9 +23,13 @@ public:
     BeamMonitor()
     {
         rate.SetDirectory(nullptr);
-        integral.SetDirectory(nullptr);
         rate.SetStats(false);
-        integral.SetStats(false);
+        rate.SetOption("E1 P");
+        rate.SetMarkerStyle(20);
+        rate.SetMarkerSize(1.0);
+        rate.SetMarkerColor(kBlue + 1);
+        rate.SetLineColor(kBlue + 1);
+        rate.SetMinimum(0);
     }
 
     void observe(double time_ns, bool pulse)
@@ -40,18 +40,16 @@ public:
         elapsed = std::max(elapsed, seconds);
         while (seconds >= rate.GetXaxis()->GetXmax()) {
             rate.LabelsInflate();
-            integral.LabelsInflate();
         }
         const int bin = rate.FindFixBin(seconds);
-        while (last_bin < bin) integral.SetBinContent(++last_bin, total);
+        const int right = std::max(beam_config::elapsed_display_bins, bin);
+        rate.GetXaxis()->SetRange(right - beam_config::elapsed_display_bins + 1, right);
         if (!pulse) return;
         ++pulses;
         pulse_times.insert(std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns), time_ns);
         const double increment = charge > 0 ? charge : 1.0;
         rate.Fill(seconds, increment / (width * (charge > 0 ? beam_config::beam_charge_state : 1.0)));
-        total += increment;
-        // A late pulse updates all already displayed cumulative bins after it.
-        for (int i = bin; i <= last_bin; ++i) integral.AddBinContent(i, increment);
+
     }
 
     double pulse_count_at(double time_ns) const
@@ -72,7 +70,6 @@ public:
     void visit(Visitor visitor)
     {
         visitor(rate);
-        visitor(integral);
     }
 };
 }

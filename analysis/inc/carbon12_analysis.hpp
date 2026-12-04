@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../carbon12_analysis.hpp"
+#include "../beam_monitor.hpp"
 #include "silicon_hists.hpp"
 
 #include <TH1D.h>
@@ -166,7 +167,8 @@ public:
         beam_counts.SetTitle(title);
         const double maximum = beam_counts.GetBinContent(beam_counts.GetMaximumBin());
         beam_counts.SetMaximum(maximum > 0 ? 1.5 * (maximum + error) : 1.0);
-        beam_counts.GetXaxis()->SetRange(1, std::min(beam_counts.GetNbinsX(), bin + 1));
+        const int right = std::max(beam_config::elapsed_display_bins, bin);
+        beam_counts.GetXaxis()->SetRange(right - beam_config::elapsed_display_bins + 1, right);
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
@@ -219,7 +221,8 @@ public:
 private:
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
-        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Elapsed time [s];12C_444 / beam pulse", 256, 0, 256};
+        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
+        beam_config::elapsed_display_bins * beam_config::bin_seconds};
     TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
         carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};
