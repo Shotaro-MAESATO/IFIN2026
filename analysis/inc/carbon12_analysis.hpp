@@ -63,10 +63,6 @@ public:
           kinema_alpha("kinema_alpha",
               "^{12}C kinematics, alpha gate;#theta_{lab} [deg];E_{#alpha} [MeV]",
               rings, angle_edges().data(),
-              carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev),
-          kinema_alpha_with_waveform("kinema_alpha_with_waveform",
-              "^{12}C kinematics, alpha gate with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
-              rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
         if (!carbon12::alpha_cut_file.empty()) {
@@ -90,7 +86,7 @@ public:
         counts.SetDirectory(nullptr);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
-        for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha, &kinema_alpha_with_waveform}) {
+        for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
             histogram->SetDirectory(nullptr);
             histogram->SetOption("COLZ");
             histogram->SetStats(false);
@@ -167,7 +163,6 @@ public:
         excitation_all.Fill(excitation);
         if (has_waveform) with_waveform.Fill(excitation);
         kinema_alpha.Fill(display_theta, energy);
-        if (has_waveform) kinema_alpha_with_waveform.Fill(display_theta, energy);
         if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
         bool accepted_kinema = false;
         for (size_t i = 0; i < curves.size(); ++i) {
@@ -199,7 +194,6 @@ public:
         visit("analysis", kinema_with_waveform);
         visit("analysis", kinema_all);
         visit("analysis", kinema_alpha);
-        visit("analysis", kinema_alpha_with_waveform);
     }
 
 private:
@@ -274,7 +268,6 @@ private:
     TH2D kinema_with_waveform;
     TH2D kinema_all;
     TH2D kinema_alpha;
-    TH2D kinema_alpha_with_waveform;
 };
 
 } // namespace ana

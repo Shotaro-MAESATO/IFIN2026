@@ -17,7 +17,7 @@ alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
 
 kinema includes all reconstructed Junction particles.
 kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
-The corresponding with_waveform histograms additionally require a waveform.
+kinema_with_waveform additionally requires a waveform.
 analysis/alpha_kinema/h_12C_Ex_alpha_kinema additionally requires any
 theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
 The yield uses particles within 4.44 +/- 0.3 MeV, divided by the total
