@@ -2,11 +2,13 @@ Alpha identification in the compiled analyzer
 ===========================================
 
 make analyzer
-./ana.sh 0184 -b --alpha-cuts cutg/amax_cuts_run0184.root
+./ana.sh 0184 -b
 
 ROOT online:
-.x online.C(184,true,5955,"","",0,false,"cutg/amax_cuts_run0184.root")
-.x online.C("follow",true,5955,"","","cutg/amax_cuts_run0184.root")
+.x online.C(184,true,5955)
+.x online.C("follow",true,5955)
+
+Select alpha_cut_file in carbon12_analysis.hpp before building.
 
 Cut objects use cut_seg1_ch0 through cut_seg4_ch15.
 Coordinates match make_amax_cuts.C: X=energy_hard [MeV], Y=amax (soft).

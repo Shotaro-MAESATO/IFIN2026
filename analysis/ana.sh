@@ -12,7 +12,7 @@
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s run_num [--alpha-cuts file.root] [--raw] [--wave] [-n N|--max-files N] [-b] [--verbose 0|1]\n' "$0" >&2
+    printf 'Usage: %s run_num [--raw] [--wave] [-n N|--max-files N] [-b] [--verbose 0|1]\n' "$0" >&2
     exit 1
 }
 
@@ -27,7 +27,6 @@ if [[ "$run_number" =~ ^run([0-9]{4})\.root$ ]]; then
 fi
 [[ "$run_number" =~ ^[0-9]{1,4}$ ]] || usage
 
-alpha_cuts=""
 max_files=0
 use_wave_splits=true
 build_events=false
@@ -35,11 +34,6 @@ save_waveforms=false
 verbose_level=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --alpha-cuts)
-            [[ $# -ge 2 ]] || usage
-            alpha_cuts="$2"
-            shift 2
-            ;;
         --wave)
             save_waveforms=true
             shift
@@ -108,9 +102,6 @@ fi
 # Let the foreground analyzer finalize its ROOT file on terminal interrupt.
 trap ':' INT
 options=(--verbose "$verbose_level")
-if [[ -n "$alpha_cuts" ]]; then
-    options+=(--alpha-cuts "$alpha_cuts")
-fi
 if [[ "$build_events" == true ]]; then
     options+=(-b)
 fi

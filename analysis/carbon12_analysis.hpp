@@ -8,8 +8,8 @@
 namespace ana::carbon12 {
 
 // Empty path disables polygon acceptance: no particles pass the alpha gate.
-// Select a file with --alpha-cuts, or the final online.C argument.
-inline std::string alpha_cut_file;
+// Select the alpha polygon ROOT file here. Paths are relative to the analysis directory.
+inline const std::string alpha_cut_file = "cutg/amax_cuts_run0184.root";
 inline constexpr double yield_excitation_center_mev = 4.44;
 inline constexpr double yield_excitation_half_width_mev = 0.3;
 

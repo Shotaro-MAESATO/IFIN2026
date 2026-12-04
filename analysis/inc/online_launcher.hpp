@@ -34,7 +34,7 @@ inline std::string quote_shell_argument(const std::string& value)
 }
 
 inline void run(int run_number = 20, bool build_events = false, int port = 5955,
-            const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool wave_input = false, bool save_waveforms = false, const char* alpha_cuts = "")
+            const char* output_path = "", const char* bind_address = "", int verbose_level = 0, bool wave_input = false, bool save_waveforms = false)
 {
     if (run_number < 0 || run_number > 9999 || port < 1 || port > 65535) {
         throw std::invalid_argument("Expected run number 0-9999 and HTTP port 1-65535");
@@ -69,7 +69,6 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
     const auto command = "cd " + quote_shell_argument(directory.string()) + " && exec ./analyzer "
         + (build_events ? "-b " : "") + "--online " + std::to_string(port) + bind_option
         + (save_waveforms ? " --wave" : "")
-        + (*alpha_cuts ? " --alpha-cuts " + quote_shell_argument(alpha_cuts) : "")
         + " --verbose " + std::to_string(verbose_level) + " "
         + input_argument + " " + quote_shell_argument(output);
     const int status = gSystem->Exec(command.c_str());
@@ -82,7 +81,7 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
 // .x online.C("follow", false, 5955)  // Singles histograms.
 // .x online.C("follow", true, 5955)   // Built-event histograms.
 inline void follow(const char* mode, bool build_events = false, int port = 5955,
-            const char* wave_directory = "", const char* bind_address = "", const char* alpha_cuts = "")
+            const char* wave_directory = "", const char* bind_address = "")
 {
     if (!mode || std::string(mode) != "follow" || port < 1 || port > 65535) {
         throw std::invalid_argument("Expected online.C(\"follow\", build_events, port)");
@@ -91,7 +90,6 @@ inline void follow(const char* mode, bool build_events = false, int port = 5955,
     const auto command = "cd " + quote_shell_argument(directory.string())
         + " && make analyzer && exec ./analyzer --follow --online " + std::to_string(port)
         + (build_events ? " -b" : "")
-        + (*alpha_cuts ? " --alpha-cuts " + quote_shell_argument(alpha_cuts) : "")
         + (*bind_address ? " --bind " + quote_shell_argument(bind_address) : "")
         + (*wave_directory ? " " + quote_shell_argument(wave_directory) : "");
     const int status = gSystem->Exec(command.c_str());
