@@ -1,4 +1,6 @@
 // From the analysis directory: .x macro/chk_bg_ration.C(1, 0)
+#include <TCanvas.h>
+#include <TLegend.h>
 #include <TDirectory.h>
 #include <TFile.h>
 #include <TH2D.h>
@@ -11,7 +13,7 @@
 #include <string>
 
 namespace {
-void fill_amax_energy(const char* path, const char* sample, int segment, int channel)
+TH2D* fill_amax_energy(const char* path, const char* sample, int segment, int channel)
 {
     TDirectory::TContext restore_directory;
     TFile input(path, "READ");
@@ -34,13 +36,48 @@ void fill_amax_energy(const char* path, const char* sample, int segment, int cha
     if (tree->Draw(expression, selection, "goff") < 0)
         throw std::runtime_error(std::string("Cannot read silicon branches in ") + path);
     std::cout << path << " -> " << name << ": " << hist->GetEntries() << " hits\n";
+    return hist;
 }
 }
 
+void chk_bg_ratio(int segment = 0, int channel = 0,
+                   const char* natC = "rootfile/event0184.root",
+                   const char* blank = "rootfile/event0183.root")
+{
+    auto* carbon = fill_amax_energy(natC, "natC", segment, channel);
+    auto* background = fill_amax_energy(blank, "bg", segment, channel);
+    const TString name = Form("c_amax_bg_seg%d_ch%d", segment, channel);
+    auto* canvas = dynamic_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject(name));
+    if (canvas) canvas->Clear();
+    else canvas = new TCanvas(name, name, 1500, 500);
+    canvas->Divide(3, 1);
+    canvas->cd(1);
+    carbon->Draw("COLZ");
+    canvas->cd(2);
+    background->Draw("COLZ");
+    canvas->cd(3);
+    auto* carbon_outline = carbon->DrawCopy("CONT3");
+    carbon_outline->SetTitle(Form("natC and background - Seg%d Ch%d", segment, channel));
+    carbon_outline->SetStats(false);
+    carbon_outline->SetLineColor(kBlue + 1);
+    carbon_outline->SetContour(8);
+    auto* background_outline = background->DrawCopy("CONT3 SAME");
+    background_outline->SetLineColor(kRed + 1);
+    background_outline->SetLineStyle(2);
+    background_outline->SetContour(8);
+    auto* legend = new TLegend(0.65, 0.76, 0.89, 0.89);
+    legend->AddEntry(carbon_outline, "natC", "l");
+    legend->AddEntry(background_outline, "Background", "l");
+    legend->SetBit(TObject::kCanDelete);
+    legend->Draw();
+    canvas->Modified();
+    canvas->Update();
+}
+
+// ROOT calls the entry point matching the macro filename for .x.
 void chk_bg_ration(int segment = 0, int channel = 0,
                    const char* natC = "rootfile/event0184.root",
                    const char* blank = "rootfile/event0183.root")
 {
-    fill_amax_energy(natC, "natC", segment, channel);
-    fill_amax_energy(blank, "bg", segment, channel);
+    chk_bg_ratio(segment, channel, natC, blank);
 }
