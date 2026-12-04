@@ -668,7 +668,7 @@ void SiliconAnalysis::reset_histograms()
 
 }
 
-void ana::SiliconAnalysis::normalize_alpha_yield(double beam_pulses)
+void ana::SiliconAnalysis::normalize_alpha_yield(double beam_pulses, double elapsed_seconds)
 {
-    state->carbon12_analysis.normalize(beam_pulses);
+    state->carbon12_analysis.normalize(beam_pulses, elapsed_seconds);
 }

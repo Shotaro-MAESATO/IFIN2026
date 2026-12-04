@@ -83,7 +83,7 @@ public:
         }
         gated_excitation.SetDirectory(nullptr);
         beam_counts.SetDirectory(nullptr);
-        beam_counts.SetOption("E1 TEXT0");
+        beam_counts.SetOption("E1 P");
         beam_counts.SetMarkerStyle(20);
         beam_counts.SetMarkerSize(1.0);
         beam_counts.SetMarkerColor(kBlue + 1);
@@ -140,9 +140,10 @@ public:
             && carbon12::accepts_alpha(energy, amax, hard_amax, alpha_cuts[seg-1][ch].get());
     }
 
-    void normalize(double beam_pulses)
+    void normalize(double beam_pulses, double elapsed_seconds)
     {
-        if (!std::isfinite(beam_pulses) || beam_pulses < 0) return;
+        if (!std::isfinite(beam_pulses) || beam_pulses < 0
+            || !std::isfinite(elapsed_seconds) || elapsed_seconds < 0) return;
         const double lower = carbon12::yield_excitation_center_mev - carbon12::yield_excitation_half_width_mev;
         const double upper = carbon12::yield_excitation_center_mev + carbon12::yield_excitation_half_width_mev;
         // Select histogram bins whose centers lie within the requested interval.
@@ -153,13 +154,19 @@ public:
         if (axis->GetBinCenter(last) > upper) --last;
         const double count = with_waveform.Integral(first, last);
         const double ratio = beam_pulses > 0 ? count / beam_pulses : 0;
-        beam_counts.SetBinContent(1, ratio);
-        beam_counts.SetBinError(1, beam_pulses > 0 ? std::sqrt(count) / beam_pulses : 0);
+        // Preserve one-second bins while extending the elapsed-time axis.
+        while (elapsed_seconds >= beam_counts.GetXaxis()->GetXmax()) beam_counts.LabelsInflate();
+        const int bin = beam_counts.FindFixBin(elapsed_seconds);
+        beam_counts.SetBinContent(bin, ratio);
+        const double error = beam_pulses > 0 ? std::sqrt(count) / beam_pulses : 0;
+        beam_counts.SetBinError(bin, error);
         const auto title = beam_pulses > 0
             ? Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse = %.5g (%.0f / %.0f)", ratio, count, beam_pulses)
             : Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse: unavailable (%.0f / 0)", count);
         beam_counts.SetTitle(title);
-        beam_counts.SetMaximum(ratio > 0 ? 1.5 * (ratio + beam_counts.GetBinError(1)) : 1.0);
+        const double maximum = beam_counts.GetBinContent(beam_counts.GetMaximumBin());
+        beam_counts.SetMaximum(maximum > 0 ? 1.5 * (maximum + error) : 1.0);
+        beam_counts.GetXaxis()->SetRange(1, std::min(beam_counts.GetNbinsX(), bin + 1));
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
@@ -212,7 +219,7 @@ public:
 private:
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
-        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Run total;12C_444 / beam pulse", 1, 0, 1};
+        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Elapsed time [s];12C_444 / beam pulse", 256, 0, 256};
     TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
         carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};

@@ -3,6 +3,8 @@
 #include "../beam_monitor.hpp"
 #include <TH1D.h>
 #include <cmath>
+#include <algorithm>
+#include <vector>
 #include <optional>
 
 namespace ana {
@@ -18,6 +20,8 @@ class BeamMonitor {
     int last_bin = 0;
     double total = 0;
     double pulses = 0;
+    double elapsed = 0;
+    std::vector<double> pulse_times;
 
 public:
     BeamMonitor()
@@ -33,6 +37,7 @@ public:
         if (!std::isfinite(time_ns)) return;
         if (!origin_ns) origin_ns = time_ns;
         const double seconds = (time_ns - *origin_ns) * 1.e-9;
+        elapsed = std::max(elapsed, seconds);
         while (seconds >= rate.GetXaxis()->GetXmax()) {
             rate.LabelsInflate();
             integral.LabelsInflate();
@@ -41,12 +46,25 @@ public:
         while (last_bin < bin) integral.SetBinContent(++last_bin, total);
         if (!pulse) return;
         ++pulses;
+        pulse_times.insert(std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns), time_ns);
         const double increment = charge > 0 ? charge : 1.0;
         rate.Fill(seconds, increment / (width * (charge > 0 ? beam_config::beam_charge_state : 1.0)));
         total += increment;
         // A late pulse updates all already displayed cumulative bins after it.
         for (int i = bin; i <= last_bin; ++i) integral.AddBinContent(i, increment);
     }
+
+    double pulse_count_at(double time_ns) const
+    {
+        return std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns) - pulse_times.begin();
+    }
+
+    double elapsed_seconds_at(double time_ns) const
+    {
+        return origin_ns ? std::max(0.0, (time_ns - *origin_ns) * 1.e-9) : 0.0;
+    }
+
+    double elapsed_seconds() const { return elapsed; }
 
     double pulse_count() const { return pulses; }
 

@@ -47,11 +47,11 @@ public:
             throw std::runtime_error("Cannot start HTTP server on port " + std::to_string(port));
         }
         server.SetTimer(0);
+        register_reset_command();
         server.CreateItem(online_analysis_directory, "Analysis histograms");
         if (!build_events) {
             register_detector_histograms();
         }
-        register_reset_command();
         if (!address.empty() && address != "127.0.0.1") {
             server.AddLocation("currentdir/", "/dev/null/");
         }

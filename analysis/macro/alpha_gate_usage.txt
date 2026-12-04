@@ -24,8 +24,9 @@ analysis/12C_Ex/h_12C_Ex_alpha_kinema additionally requires any
 theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
 beam/h_12C_444_per_beam_pulse displays the integral of
 h_12C_Ex_with_waveform over 4.44 +/- 0.4 MeV divided by cumulative beam pulses.
-The title shows the ratio and numerator/denominator. The one bin shows the
-ratio with sqrt(N)/beam_pulses error. A zero denominator is marked unavailable.
+The title shows the latest ratio and numerator/denominator.
+One-second elapsed-time bins show the cumulative ratio with sqrt(N)/beam_pulses error.
+Beam pulses are counted up to the analyzed event time, even with input read-ahead. A zero denominator is marked unavailable.
 This is a yield per integrator pulse, not a percent of incident particles.
 The excitation interval is configured in carbon12_analysis.hpp.
 
