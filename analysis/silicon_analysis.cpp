@@ -220,6 +220,8 @@ struct SiliconOutput {
     int silicon_count = 0;
     std::vector<bool> adjacent_dead, adjacent_noisy;
     // -1 means no silicon was available for reconstruction.
+    // One flag per reconstructed particle, indexed like junction_index_si.
+    std::vector<bool> alpha_gate;
     int reco_status = -1;
     std::vector<int> junction_index, neighbor_index, ohmic_index;
     std::vector<double> reco_energy, radius_mm, phi_rad;
@@ -237,6 +239,7 @@ struct SiliconOutput {
         silicon_count = 0;
         adjacent_dead.clear();
         adjacent_noisy.clear();
+        alpha_gate.clear();
         reco_status = -1;
         junction_index.clear();
         neighbor_index.clear();
@@ -426,6 +429,7 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
     }
     if (state->reconstruction
         && (!tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
+            || !tree.Branch("alpha_gate_si", &output.alpha_gate)
             || !tree.Branch("junction_index_si", &output.junction_index)
             || !tree.Branch("junction_neighbor_index_si", &output.neighbor_index)
             || !tree.Branch("ohmic_index_si", &output.ohmic_index)
@@ -581,6 +585,10 @@ void SiliconAnalysis::reconstruct_event()
             has_waveform = has_waveform || !output.waveform[neighbor].empty();
             if (output.energy[neighbor] > output.energy[junction]) leading = neighbor;
         }
+        const bool alpha = state->carbon12_analysis.accepts_alpha(
+            output.segment[leading], output.strip[leading], output.energy[leading], output.amax[leading]);
+        output.alpha_gate.push_back(alpha);
+        if (!alpha) continue;
         state->carbon12_analysis.fill_reconstructed_particle(
             particle.radius_mm, particle.phi_rad, junction_energy,
             output.amax[leading], output.amax_hard[leading][0], has_waveform, output.strip[leading]);
@@ -653,10 +661,16 @@ void SiliconAnalysis::register_histograms(THttpServer& server) const
 
 void SiliconAnalysis::reset_histograms()
 {
+    state->carbon12_analysis.reset_count();
     state->visit_histograms([](const char*, TH1& histogram) {
         // Preserve theory curves attached to kinematics histograms.
         histogram.Reset("ICES");
     });
 }
 
+}
+
+void ana::SiliconAnalysis::normalize_alpha_yield(double beam_pulses)
+{
+    state->carbon12_analysis.normalize(beam_pulses);
 }

@@ -17,6 +17,7 @@ class BeamMonitor {
     std::optional<double> origin_ns;
     int last_bin = 0;
     double total = 0;
+    double pulses = 0;
 
 public:
     BeamMonitor()
@@ -39,12 +40,15 @@ public:
         const int bin = rate.FindFixBin(seconds);
         while (last_bin < bin) integral.SetBinContent(++last_bin, total);
         if (!pulse) return;
+        ++pulses;
         const double increment = charge > 0 ? charge : 1.0;
         rate.Fill(seconds, increment / (width * (charge > 0 ? beam_config::beam_charge_state : 1.0)));
         total += increment;
         // A late pulse updates all already displayed cumulative bins after it.
         for (int i = bin; i <= last_bin; ++i) integral.AddBinContent(i, increment);
     }
+
+    double pulse_count() const { return pulses; }
 
     template<class Visitor>
     void visit(Visitor visitor)

@@ -31,6 +31,7 @@ public:
     void analyze(int segment, int detector_channel, int module, int channel, double ts, double ts_corr, UShort_t adc);
     void fill_reference_timing(const ReferenceAnalysis& reference);
     void fill_kinema_spectra(const carbon12::GateFlags& gates);
+    void fill_alpha_kinema(const carbon12::GateFlags& gates, const ReferenceAnalysis& reference);
     void match_bgo(const ScintillatorAnalysis& bgo);
     int size() const;
     void write(TDirectory& output) const;

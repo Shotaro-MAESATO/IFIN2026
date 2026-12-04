@@ -1,0 +1,32 @@
+Alpha identification in the compiled analyzer
+===========================================
+
+make analyzer
+./ana.sh 0184 -b --alpha-cuts cutg/amax_cuts_run0184.root
+
+ROOT online:
+.x online.C(184,true,5955,"","",0,false,"cutg/amax_cuts_run0184.root")
+.x online.C("follow",true,5955,"","","cutg/amax_cuts_run0184.root")
+
+Cut objects use cut_seg1_ch0 through cut_seg4_ch15.
+Coordinates match make_amax_cuts.C: X=energy_hard [MeV], Y=amax (soft).
+For shared Junction hits, identify using the strip with the larger deposit.
+Missing polygons or invalid soft Amax reject the particle.
+An empty cut filename gives no alpha acceptance.
+alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
+
+kinema and h_12C_Ex use alpha-selected reconstructed Junction particles.
+analysis/alpha_kinema/h_12C_Ex_alpha_kinema additionally requires any
+theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
+The yield uses particles within 4.44 +/- 0.3 MeV, divided by the total
+current-integrator pulse count read in this run. This is a run-total ratio,
+not a beam-particle normalization. Its error includes numerator Poisson
+statistics only. Adjust the excitation interval in carbon12_analysis.hpp.
+h_444_beam_counts stores numerator in bin 1 and denominator in bin 2.
+Without beam pulses the ratio bin is zero; inspect the denominator.
+
+analysis/alpha_kinema/ROSPHERE contains summed gamma energy and hit-minus-ref
+timing for events with at least one alpha-plus-kinematics accepted particle.
+Each ROSPHERE hit is filled once per event. Timing uses the same module's
+corrected reference timestamp, including the reference advance correction.
+Missing references skip timing only. No gamma-energy gate is applied.

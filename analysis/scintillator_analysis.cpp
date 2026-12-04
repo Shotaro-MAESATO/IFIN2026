@@ -5,6 +5,7 @@
 
 #include <TDirectory.h>
 #include <TH1I.h>
+#include <TH1D.h>
 #include <THttpServer.h>
 #include <TTree.h>
 
@@ -53,6 +54,8 @@ struct ScintillatorAnalysis::State {
     State(std::string directory, std::string suffix)
         : directory(std::move(directory)), suffix(std::move(suffix))
     {
+        alpha_energy.SetDirectory(nullptr);
+        alpha_timing.SetDirectory(nullptr);
     }
 
     const std::string directory;
@@ -65,10 +68,20 @@ struct ScintillatorAnalysis::State {
     std::map<int, std::pair<double, double>> calibrations;
     std::vector<bool> bgo_coin;
     bool save_bgo_coincidence = false;
+    mutable TH1I alpha_energy{"h_rosphere_energy_alpha_kinema",
+        "ROSPHERE, alpha and kinematics gates;Energy [MeV];Signals", energy_bins, energy_min, energy_max};
+    mutable TH1I alpha_timing{"h_rosphere_dt_ref_alpha_kinema",
+        "ROSPHERE, alpha and kinematics gates;Hit - reference [ns];Signals",
+        timing_bins, timing_min_ns, timing_max_ns};
+
 
     template <typename Visitor>
     void visit(Visitor visitor) const
     {
+        if (save_bgo_coincidence) {
+            visitor("analysis/alpha_kinema/ROSPHERE", alpha_energy);
+            visitor("analysis/alpha_kinema/ROSPHERE", alpha_timing);
+        }
         for (const auto& [id, spectrum] : spectra) {
             const auto group = directory + "/" + group_names[id / 5];
             visitor(group + "/adc", *spectrum.adc);
@@ -322,4 +335,15 @@ void ScintillatorAnalysis::reset_histograms()
     state->visit([](const std::string&, TH1I& histogram) { histogram.Reset(); });
 }
 
+}
+
+void ana::ScintillatorAnalysis::fill_alpha_kinema(
+    const carbon12::GateFlags& gates, const ReferenceAnalysis& reference)
+{
+    if (!std::any_of(gates[0].begin(), gates[0].end(), [](bool value) { return value; })) return;
+    for (size_t i = 0; i < state->energy.size(); ++i) {
+        if (std::isfinite(state->energy[i])) state->alpha_energy.Fill(state->energy[i]);
+        const double delta = state->ts_corr[i] - reference.corrected_timestamp_ns(state->module[i]);
+        if (std::isfinite(delta)) state->alpha_timing.Fill(delta);
+    }
 }

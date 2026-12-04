@@ -127,6 +127,7 @@ public:
             // Startup splits may be replayed after alignment. Count each row once.
             if (row >= beam_rows) {
                 beam.observe(ts, current);
+                silicon.normalize_alpha_yield(beam.pulse_count());
                 beam_rows = row + 1;
             }
             if (alignment) {
@@ -316,7 +317,9 @@ private:
         silicon.fill_ohmic_trigger_timing(trigger_index);
         labr.fill_reference_timing(reference);
         silicon.reconstruct_event();
+        silicon.normalize_alpha_yield(beam.pulse_count());
         labr.fill_kinema_spectra(silicon.kinematic_gates());
+        labr.fill_alpha_kinema(silicon.kinematic_gates(), reference);
         labr.match_bgo(bgo);
         if (reference.finalize_event(true)) {
             silicon.fill_time_resolution(reference);

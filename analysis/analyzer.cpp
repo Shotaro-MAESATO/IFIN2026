@@ -301,7 +301,9 @@ int ana::analyze_run(const char* input_path, const char* output_path, const char
                 silicon_analysis.fill_ohmic_trigger_timing(trigger_index);
                 labr_analysis.fill_reference_timing(reference_analysis);
                 silicon_analysis.reconstruct_event();
+                silicon_analysis.normalize_alpha_yield(beam.pulse_count());
                 labr_analysis.fill_kinema_spectra(silicon_analysis.kinematic_gates());
+                labr_analysis.fill_alpha_kinema(silicon_analysis.kinematic_gates(), reference_analysis);
                 labr_analysis.match_bgo(bgo_analysis);
             }
 

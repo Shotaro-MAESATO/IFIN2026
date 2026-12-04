@@ -1,4 +1,5 @@
 #include "inc/analyzer.hpp"
+#include "carbon12_analysis.hpp"
 #include "inc/analysis_interrupt.hpp"
 #include "inc/wave_splits.hpp"
 
@@ -68,7 +69,7 @@ int main(int argc, char* argv[])
     std::signal(SIGINT, ana::interrupt_analysis);
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
-                  << " [-b] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
+                  << " [-b] [--alpha-cuts file.root] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
         std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
@@ -82,7 +83,9 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
+        if (argument == "--alpha-cuts" && i + 1 < argc) {
+            ana::carbon12::alpha_cut_file = argv[++i];
+        } else if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
             const std::string number = argv[++i];
             const auto parsed = std::from_chars(number.data(), number.data() + number.size(), wave_run);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()

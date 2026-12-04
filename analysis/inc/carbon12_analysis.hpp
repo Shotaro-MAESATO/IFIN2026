@@ -4,6 +4,8 @@
 #include "silicon_hists.hpp"
 
 #include <TH1D.h>
+#include <TCutG.h>
+#include <TFile.h>
 #include <TH2D.h>
 #include <TGraph.h>
 #include <TList.h>
@@ -59,6 +61,25 @@ public:
               rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
+        if (!carbon12::alpha_cut_file.empty()) {
+            TDirectory::TContext context;
+            TFile input(carbon12::alpha_cut_file.c_str());
+            if (input.IsZombie()) throw std::runtime_error("Cannot open alpha cut file");
+            int loaded = 0;
+            for (int seg = 1; seg <= 4; ++seg) {
+                for (int ch = 0; ch < 16; ++ch) {
+                    auto* cut = input.Get<TCutG>(Form("cut_seg%d_ch%d", seg, ch));
+                    if (cut) {
+                        alpha_cuts[seg-1][ch].reset(static_cast<TCutG*>(cut->Clone()));
+                        ++loaded;
+                    }
+                }
+            }
+            if (!loaded) throw std::runtime_error("No Junction alpha cuts found");
+        }
+        gated_excitation.SetDirectory(nullptr);
+        yield.SetDirectory(nullptr);
+        counts.SetDirectory(nullptr);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
         for (auto* histogram : {&kinema_with_waveform, &kinema_all}) {
@@ -103,6 +124,23 @@ public:
             / (std::sqrt(missing_mass_squared) + carbon12::carbon_mass_mev);
     }
 
+    bool accepts_alpha(int seg, int ch, double energy, double amax) const
+    {
+        return seg >= 1 && seg <= 4 && ch >= 0 && ch < 16
+            && alpha_cuts[seg-1][ch] && std::isfinite(energy) && std::isfinite(amax)
+            && alpha_cuts[seg-1][ch]->IsInside(energy, amax);
+    }
+
+    void reset_count() { accepted_444 = 0; }
+
+    void normalize(double beam_pulses)
+    {
+        counts.SetBinContent(1, accepted_444);
+        counts.SetBinContent(2, beam_pulses);
+        yield.SetBinContent(1, beam_pulses > 0 ? accepted_444 / beam_pulses : 0);
+        yield.SetBinError(1, beam_pulses > 0 ? std::sqrt(accepted_444) / beam_pulses : 0);
+    }
+
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
                                   double hard_amax, bool has_waveform, int display_strip)
     {
@@ -119,12 +157,19 @@ public:
         kinema_all.Fill(display_theta, energy);
         if (has_waveform) kinema_with_waveform.Fill(display_theta, energy);
         if (theta < carbon12::theta_min_deg || theta > carbon12::theta_max_deg) return;
+        bool accepted_kinema = false;
         for (size_t i = 0; i < curves.size(); ++i) {
             const double delta = energy - curves[i]->Eval(theta);
             if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev) {
+                accepted_kinema = true;
                 event_gates[0][i] = true;
                 if (has_waveform) event_gates[1][i] = true;
             }
+        }
+        if (accepted_kinema) {
+            gated_excitation.Fill(excitation);
+            if (std::abs(excitation - carbon12::yield_excitation_center_mev)
+                <= carbon12::yield_excitation_half_width_mev) ++accepted_444;
         }
     }
 
@@ -134,6 +179,9 @@ public:
     template<class Visitor>
     void visit_histograms(Visitor visit)
     {
+        visit("analysis/alpha_kinema", gated_excitation);
+        visit("analysis/alpha_kinema", yield);
+        visit("analysis/alpha_kinema", counts);
         visit("analysis", with_waveform);
         visit("analysis", excitation_all);
         visit("analysis", kinema_with_waveform);
@@ -141,6 +189,14 @@ public:
     }
 
 private:
+    std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
+    double accepted_444 = 0;
+    TH1D counts{"h_444_beam_counts",
+        "Bin 1: 4.44 MeV particles, bin 2: beam pulses;Category;Counts", 2, 0, 2};
+    TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
+        "Alpha and kinematics gates;E_{x} [MeV];Particles",
+        carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};
+    TH1D yield{"h_444_per_beam_pulse", "4.44 MeV yield;Run total;Particles / beam pulse", 1, 0, 1};
     carbon12::GateFlags event_gates{};
     // Non-owning views of the curves attached to the ordinary kinema histogram.
     std::array<const TGraph*, carbon12::kinematic_gates.size()> curves{};

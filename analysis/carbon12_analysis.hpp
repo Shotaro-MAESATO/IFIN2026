@@ -1,8 +1,15 @@
 #pragma once
 
 #include <array>
+#include <string>
 
 namespace ana::carbon12 {
+
+// Empty path disables polygon acceptance: no particles pass the alpha gate.
+// Select a file with --alpha-cuts, or the final online.C argument.
+inline std::string alpha_cut_file;
+inline constexpr double yield_excitation_center_mev = 4.44;
+inline constexpr double yield_excitation_half_width_mev = 0.3;
 
 // Geometry and masses follow univ/work/simulation/alpha_12C_scatt_gamma_decay_with_detector.cpp.
 // Beam energy is at the reaction point. Measured energy is the full scattered-alpha kinetic energy.
