@@ -22,13 +22,12 @@ kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
 kinema_with_waveform additionally requires a waveform.
 analysis/12C_Ex/h_12C_Ex_alpha_kinema additionally requires any
 theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
-beam/h_12C_444_vs_beam_count has cumulative beam pulses on X and the integral
-of h_12C_Ex_with_waveform over 4.44 +/- 0.4 MeV on Y.
-Bin contents store cumulative counts, with sqrt(N) errors.
-The latest value overwrites the same beam-count bin.
-Offline input is read before analysis, so its beam total is already known
-and the final cumulative value occupies one bin.
-Axis settings and the excitation interval are in carbon12_analysis.hpp.
+beam/h_12C_444_per_beam_pulse displays the integral of
+h_12C_Ex_with_waveform over 4.44 +/- 0.4 MeV divided by cumulative beam pulses.
+The title shows the ratio and numerator/denominator. The one bin shows the
+ratio with sqrt(N)/beam_pulses error. A zero denominator is marked unavailable.
+This is a yield per integrator pulse, not a percent of incident particles.
+The excitation interval is configured in carbon12_analysis.hpp.
 
 analysis/gamma_with_alpha_kinema_gate/sum contains summed gamma energy and hit-minus-ref
 timing for events with at least one alpha-plus-kinematics accepted particle.
@@ -42,3 +41,5 @@ analysis/kinematics: ordinary and alpha-gated kinematics.
 analysis/12C_Ex: excitation spectra.
 analysis/gamma_with_alpha_kinema_gate/<state>/<group>: channel gamma spectra.
 analysis/gamma_with_alpha_kinema_gate/sum: summed gamma spectrum and ref timing.
+
+Each state directory also contains its detector-summed gamma spectrum and ref timing.

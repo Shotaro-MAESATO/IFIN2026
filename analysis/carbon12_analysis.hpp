@@ -13,10 +13,6 @@ inline const std::string alpha_cut_file = "cutg/amax_cuts_run0184.root";
 inline constexpr double yield_excitation_center_mev = 4.44;
 inline constexpr double yield_excitation_half_width_mev = 0.4;
 
-// Beam-count axis expands automatically when its initial range is exceeded.
-inline constexpr int beam_count_bins = 1000;
-inline constexpr double beam_count_initial_max = 1000000.0;
-
 // Geometry and masses follow univ/work/simulation/alpha_12C_scatt_gamma_decay_with_detector.cpp.
 // Beam energy is at the reaction point. Measured energy is the full scattered-alpha kinetic energy.
 inline constexpr double beam_energy_mev = 25.0;

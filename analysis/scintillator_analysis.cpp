@@ -56,6 +56,19 @@ struct ScintillatorAnalysis::State {
     {
         alpha_energy.SetDirectory(nullptr);
         alpha_timing.SetDirectory(nullptr);
+        for (size_t i = 0; i < carbon12::kinematic_gates.size(); ++i) {
+            const std::string state = carbon12::kinematic_gates[i].state;
+            const auto energy_name = "h_rosphere_energy_alpha_kinema_" + state;
+            const auto timing_name = "h_rosphere_dt_ref_alpha_kinema_" + state;
+            state_energy[i] = std::make_unique<TH1I>(energy_name.c_str(),
+                ("ROSPHERE, alpha + kinema " + state + ";Energy [MeV];Signals").c_str(),
+                energy_bins, energy_min, energy_max);
+            state_timing[i] = std::make_unique<TH1I>(timing_name.c_str(),
+                ("ROSPHERE, alpha + kinema " + state + ";Hit - reference [ns];Signals").c_str(),
+                timing_bins, timing_min_ns, timing_max_ns);
+            state_energy[i]->SetDirectory(nullptr);
+            state_timing[i]->SetDirectory(nullptr);
+        }
     }
 
     const std::string directory;
@@ -68,6 +81,7 @@ struct ScintillatorAnalysis::State {
     std::map<int, std::pair<double, double>> calibrations;
     std::vector<bool> bgo_coin;
     bool save_bgo_coincidence = false;
+    Spectra::StateSpectra state_energy, state_timing;
     mutable TH1I alpha_energy{"h_rosphere_energy_alpha_kinema",
         "ROSPHERE, alpha and kinematics gates;Energy [MeV];Signals", energy_bins, energy_min, energy_max};
     mutable TH1I alpha_timing{"h_rosphere_dt_ref_alpha_kinema",
@@ -81,6 +95,12 @@ struct ScintillatorAnalysis::State {
         if (save_bgo_coincidence) {
             visitor("analysis/gamma_with_alpha_kinema_gate/sum", alpha_energy);
             visitor("analysis/gamma_with_alpha_kinema_gate/sum", alpha_timing);
+            for (size_t i = 0; i < state_energy.size(); ++i) {
+                const auto path = std::string("analysis/gamma_with_alpha_kinema_gate/")
+                    + carbon12::kinematic_gates[i].state;
+                visitor(path, *state_energy[i]);
+                visitor(path, *state_timing[i]);
+            }
         }
         for (const auto& [id, spectrum] : spectra) {
             const auto group = directory + "/" + group_names[id / 5];
@@ -339,5 +359,10 @@ void ana::ScintillatorAnalysis::fill_alpha_kinema(
         if (std::isfinite(state->energy[i])) state->alpha_energy.Fill(state->energy[i]);
         const double delta = state->ts_corr[i] - reference.corrected_timestamp_ns(state->module[i]);
         if (std::isfinite(delta)) state->alpha_timing.Fill(delta);
+        for (size_t gate = 0; gate < gates[0].size(); ++gate) {
+            if (!gates[0][gate]) continue;
+            if (std::isfinite(state->energy[i])) state->state_energy[gate]->Fill(state->energy[i]);
+            if (std::isfinite(delta)) state->state_timing[gate]->Fill(delta);
+        }
     }
 }

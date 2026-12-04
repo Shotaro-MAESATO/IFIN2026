@@ -83,7 +83,7 @@ public:
         }
         gated_excitation.SetDirectory(nullptr);
         beam_counts.SetDirectory(nullptr);
-        beam_counts.SetOption("E1 P");
+        beam_counts.SetOption("E1 TEXT0");
         beam_counts.SetMarkerStyle(20);
         beam_counts.SetMarkerSize(1.0);
         beam_counts.SetMarkerColor(kBlue + 1);
@@ -152,13 +152,14 @@ public:
         if (axis->GetBinCenter(first) < lower) ++first;
         if (axis->GetBinCenter(last) > upper) --last;
         const double count = with_waveform.Integral(first, last);
-        while (beam_pulses >= beam_counts.GetXaxis()->GetXmax()) beam_counts.LabelsInflate();
-        const int bin = beam_counts.FindFixBin(beam_pulses);
-        beam_counts.SetBinContent(bin, count);
-        beam_counts.SetBinError(bin, std::sqrt(count));
-        const int first_beam_bin = beam_counts.FindFirstBinAbove(0);
-        beam_counts.GetXaxis()->SetRange(std::max(1, (first_beam_bin > 0 ? first_beam_bin : bin) - 1),
-                                       std::min(beam_counts.GetNbinsX(), bin + 1));
+        const double ratio = beam_pulses > 0 ? count / beam_pulses : 0;
+        beam_counts.SetBinContent(1, ratio);
+        beam_counts.SetBinError(1, beam_pulses > 0 ? std::sqrt(count) / beam_pulses : 0);
+        const auto title = beam_pulses > 0
+            ? Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse = %.5g (%.0f / %.0f)", ratio, count, beam_pulses)
+            : Form("^{12}C 4.44 #pm 0.4 MeV / beam pulse: unavailable (%.0f / 0)", count);
+        beam_counts.SetTitle(title);
+        beam_counts.SetMaximum(ratio > 0 ? 1.5 * (ratio + beam_counts.GetBinError(1)) : 1.0);
     }
 
     void fill_reconstructed_particle(double radius, double phi, double energy, double soft_amax,
@@ -199,20 +200,19 @@ public:
     template<class Visitor>
     void visit_histograms(Visitor visit)
     {
-        visit("analysis/12C_Ex", gated_excitation);
         visit("beam", beam_counts);
-        visit("analysis/12C_Ex", with_waveform);
         visit("analysis/12C_Ex", excitation_all);
-        visit("analysis/kinematics", kinema_with_waveform);
+        visit("analysis/12C_Ex", with_waveform);
+        visit("analysis/12C_Ex", gated_excitation);
         visit("analysis/kinematics", kinema_all);
+        visit("analysis/kinematics", kinema_with_waveform);
         visit("analysis/kinematics", kinema_alpha);
     }
 
 private:
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
-    TH1D beam_counts{"h_12C_444_vs_beam_count",
-        "^{12}C 4.44 #pm 0.4 MeV with waveform;beam_count;12C_444",
-        carbon12::beam_count_bins, 0, carbon12::beam_count_initial_max};
+    TH1D beam_counts{"h_12C_444_per_beam_pulse",
+        "^{12}C 4.44 #pm 0.4 MeV / beam pulse;Run total;12C_444 / beam pulse", 1, 0, 1};
     TH1D gated_excitation{"h_12C_Ex_alpha_kinema",
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
         carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};
