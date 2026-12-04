@@ -11,6 +11,8 @@ void online(int run_number = 20, bool build_events = false, int port = 5955,
 }
 
 // Follow updates live histograms without writing a ROOT file.
+// A higher run number preempts the active file; histograms and run buffers reset.
+// An unfinished new split is selected immediately and read once completed.
 // .x online.C("follow", true, 5955)
 void online(const char* mode, bool build_events = false, int port = 5955,
             const char* wave_directory = "", const char* bind_address = "")

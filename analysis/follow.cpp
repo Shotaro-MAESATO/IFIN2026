@@ -19,11 +19,18 @@
 #include <algorithm>
 #include <optional>
 #include <tuple>
+#include <functional>
 
 namespace ana {
 namespace {
 
 namespace fs = std::filesystem;
+
+// Unwind the active input and all run-local state before starting the newer run.
+struct NewFollowRun {
+    int number;
+};
+
 struct Signal {
     TimedHit time;
     DetectorAddress address;
@@ -82,12 +89,18 @@ public:
 
     bool needs_alignment() const { return build && !builder; }
 
+    void set_run_check(std::function<void()> check) { check_run = std::move(check); }
+
     void read(TFile& file, bool alignment)
     {
         auto* tree = file.Get<TTree>("wave");
         if (!tree) {
             throw std::runtime_error("Missing wave tree in " + std::string(file.GetName()));
         }
+        struct ResetBranches {
+            TTree* tree;
+            ~ResetBranches() { tree->ResetBranchAddresses(); }
+        } reset_branches{tree};
         tree->SetBranchStatus("*", false);
         UChar_t module{}, channel{};
         UShort_t adc{};
@@ -117,7 +130,10 @@ public:
         std::cerr << phase << " (" << count << " entries)\n";
         auto& beam_rows = beam_rows_by_file[file.GetName()];
         for (Long64_t row = 0; row < count && !analysis_interrupted; ++row) {
-            if (row % 2048 == 0) monitor.update(phase.c_str(), row, count);
+            if (row % 2048 == 0) {
+                if (check_run) check_run();
+                monitor.update(phase.c_str(), row, count);
+            }
             if (tree->GetEntry(row) <= 0 || !std::isfinite(ts)) {
                 throw std::runtime_error("Invalid wave entry " + std::to_string(row) + " in " + file.GetName());
             }
@@ -169,7 +185,6 @@ public:
                 }
             }
         }
-        tree->ResetBranchAddresses();
     }
 
     void attach_output(TTree& tree, bool verbose, bool save_waveforms)
@@ -283,6 +298,7 @@ private:
 
     void pop_next()
     {
+        if (check_run) check_run();
         std::pop_heap(queue.begin(), queue.end(), Later{});
         Signal signal = std::move(queue.back());
         queue.pop_back();
@@ -330,6 +346,7 @@ private:
         anchored = false;
     }
 
+    std::function<void()> check_run;
     TTree* output_tree = nullptr;
     int trigger_index = -1;
     const DetectorLut& lut;
@@ -436,45 +453,55 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
     int reference_module = -1;
     auto lut = load_all_module_luts("lut/modules.txt", &modules, &reference_module);
     int run = -1;
-    while (true) {
-        FollowRun analysis(lut, modules, build_events, port, address, reference_module);
-        // Follow owns only read-only inputs and live histograms. Let the OS release
-        // the potentially large waveform queue immediately on terminal interrupt.
-        std::signal(SIGINT, SIG_DFL);
-        if (analysis_interrupted) return 130;
-        int split = 0;
-        while (!analysis_interrupted) {
-            auto files = find_splits(directory);
-            if (run < 0 && !files.empty()) run = files.rbegin()->first.first;
-            auto next = files.find({run, split});
-            if (next != files.end()) {
-                auto file = open_completed(next->second);
-                if (file) {
-                    const bool aligning = analysis.needs_alignment();
-                    analysis.read(*file, aligning);
-                    // Replay all startup entries with the fixed module offsets.
-                    split = aligning && !analysis.needs_alignment() ? 0 : split + 1;
-                    continue;
+    while (!analysis_interrupted) {
+        try {
+            FollowRun analysis(lut, modules, build_events, port, address, reference_module);
+            // Follow owns only read-only inputs and live histograms.
+            std::signal(SIGINT, SIG_DFL);
+            auto next_check = std::chrono::steady_clock::time_point{};
+            analysis.set_run_check([&] {
+                const auto now = std::chrono::steady_clock::now();
+                if (now < next_check) return;
+                next_check = now + std::chrono::seconds(1);
+                const auto files = find_splits(directory);
+                if (!files.empty() && files.rbegin()->first.first > run) {
+                    throw NewFollowRun{files.rbegin()->first.first};
                 }
-            } else if (run >= 0 && split > 0) {
-                const auto following = files.lower_bound({run, split});
-                if (following == files.end() || following->first.first == run) {
-                    analysis.wait("Waiting for run " + std::to_string(run) + " split " + std::to_string(split));
-                    continue;
+            });
+            int split = 0;
+            while (!analysis_interrupted) {
+                const auto files = find_splits(directory);
+                if (!files.empty()) {
+                    const int latest = files.rbegin()->first.first;
+                    if (run < 0) {
+                        run = latest;
+                        std::cerr << "Following run " << run << '\n';
+                    } else if (latest > run) {
+                        throw NewFollowRun{latest};
+                    }
                 }
-                analysis.finish();
-                if (analysis.needs_alignment()) {
-                    std::cerr << "Run " << run << " ended without sufficient reference signals\n";
+                // Gaps in split numbering must not block later available splits.
+                const auto next = files.lower_bound({run, split});
+                if (run >= 0 && next != files.end() && next->first.first == run) {
+                    auto file = open_completed(next->second);
+                    if (file) {
+                        const bool aligning = analysis.needs_alignment();
+                        analysis.read(*file, aligning);
+                        split = aligning && !analysis.needs_alignment() ? 0 : next->first.second + 1;
+                        continue;
+                    }
                 }
-                run = following->first.first;
-                break;
+                const auto phase = analysis.needs_alignment() ? "Waiting for reference sample: " : "Waiting: ";
+                analysis.wait(run < 0 ? "Waiting for first wave file"
+                    : phase + std::string("run ") + std::to_string(run) + " split " + std::to_string(split));
             }
-            const auto phase = analysis.needs_alignment() ? "Waiting for reference sample: " : "Waiting: ";
-            analysis.wait(run < 0 ? "Waiting for first wave file"
-                : phase + std::string("run ") + std::to_string(run) + " split " + std::to_string(split));
+        } catch (const NewFollowRun& next) {
+            std::cerr << "Switching run " << run << " -> " << next.number
+                      << ": reset histograms and discard previous run buffers\n";
+            run = next.number;
         }
-        if (analysis_interrupted) return 0;
     }
+    return 0;
 }
 
 } // namespace ana
