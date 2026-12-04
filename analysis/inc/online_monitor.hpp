@@ -7,7 +7,7 @@
 #include "silicon_analysis.hpp"
 
 #include <TH1.h>
-#include <THttpServer.h>
+#include "online_http_server.hpp"
 #include <TNamed.h>
 #include <TROOT.h>
 #include <TSystem.h>
@@ -184,7 +184,7 @@ private:
     ana::ScintillatorAnalysis& labr;
     ana::ScintillatorAnalysis& bgo;
     TNamed reset_request{"reset_request", ""};
-    THttpServer server;
+    OnlineHttpServer server;
     std::string url;
     std::chrono::steady_clock::time_point next_update{};
 };
