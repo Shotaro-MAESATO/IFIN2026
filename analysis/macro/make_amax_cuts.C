@@ -1,73 +1,85 @@
-// From analysis: .x macro/make_amax_cuts.C(1, 0)
-// Click around each band, then double-click to close the polygon.
+// From analysis: .x macro/make_amax_cuts.C(184)       // Overview.
+//                .x macro/make_amax_cuts.C(184, 1, 0) // Edit Seg1 Ch0.
 #include <TCanvas.h>
 #include <TCutG.h>
 #include <TDirectory.h>
 #include <TFile.h>
-#include <TH2D.h>
+#include <TH2.h>
 #include <TROOT.h>
-#include <TParameter.h>
 #include <TString.h>
-#include <TTree.h>
 
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 
-void make_amax_cuts(int segment = 1, int channel = 0,
-                    const char* input_path = "rootfile/event0184.root",
-                    const char* output_path = "rootfile/amax_energy_cuts.root")
+namespace {
+TH1* draw_amax_channel(TFile& input, TFile* cuts, int seg, int ch)
 {
-    if (gROOT->IsBatch())
-        throw std::runtime_error("Run this macro in interactive ROOT to draw cuts.");
-    if (segment < 1 || segment > 5 || channel < 0 || channel > 15)
-        throw std::invalid_argument("Expected silicon segment 1-5 and channel 0-15.");
+    const TString path = Form("silicon/amax_energy/seg%d/ch%d_soft", seg, ch);
+    auto* hist = input.Get<TH2>(path);
+    if (!hist) throw std::runtime_error(std::string("Missing histogram: ") + path.Data());
+    auto* view = hist->DrawCopy("COLZ");
+    view->SetStats(false);
+    if (cuts) {
+        auto* cut = cuts->Get<TCutG>(Form("cut_seg%d_ch%d", seg, ch));
+        if (cut) cut->DrawClone("L SAME");
+    }
+    return view;
+}
+}
+
+void make_amax_cuts(int run, int segment = -1, int channel = -1)
+{
+    const bool overview = segment == -1 && channel == -1;
+    if (run < 0 || run > 9999 || (!overview && (segment < 1 || segment > 5 || channel < 0 || channel > 15)))
+        throw std::invalid_argument("Expected run 0-9999, optionally followed by segment 1-5 and channel 0-15.");
+    if (!overview && gROOT->IsBatch())
+        throw std::runtime_error("Draw the cut in interactive ROOT.");
 
     TDirectory::TContext restore;
+    const TString input_path = Form("rootfile/event%04d.root", run);
+    const TString cut_path = Form("rootfile/amax_cuts_run%04d.root", run);
     TFile input(input_path);
-    auto* tree = input.Get<TTree>("tree");
-    if (!tree) throw std::runtime_error("Cannot read input tree.");
-    gROOT->cd();
-
-    TH2D histogram("h_amax_cut_input",
-                   Form("Seg%d Ch%d;Energy (energy_hard) [MeV];Soft Amax", segment, channel),
-                   500, 0, 25, 200, 0, 1);
-    const TString selection = Form("seg_si==%d && ch_si==%d && TMath::Finite(amax) && TMath::Finite(energy_hard)",
-                                   segment, channel);
-    if (tree->Draw("amax:energy_hard>>h_amax_cut_input", selection, "goff") <= 0 ||
-        histogram.Integral() == 0)
-        throw std::runtime_error("No visible hits for this segment and channel.");
-
-    auto* canvas = new TCanvas("", "Draw three Amax vs Energy bands", 1000, 700);
-    canvas->cd();
-    histogram.SetStats(false);
-    histogram.DrawCopy("COLZ");
-    canvas->Update();
-
-    std::unique_ptr<TCutG> cuts[3];
-    for (int i = 0; i < 3; ++i) {
-        std::cout << "Band " << i + 1 << ": click around the band; double-click to finish." << std::endl;
-        auto* drawn = dynamic_cast<TCutG*>(canvas->WaitPrimitive("CUTG", "CutG"));
-        if (!drawn || drawn->GetN() < 4 || !(std::abs(drawn->Area()) > 0))
-            throw std::runtime_error("Incomplete polygon; no cuts saved.");
-        drawn->SetName(Form("drawn_band%d", i + 1));
-        drawn->SetVarX("energy_hard");
-        drawn->SetVarY("amax");
-        drawn->SetLineColor(i == 0 ? kRed + 1 : i == 1 ? kMagenta + 1 : kOrange + 7);
-        drawn->SetLineWidth(2);
-        cuts[i] = std::make_unique<TCutG>(*drawn);
-        cuts[i]->SetName(Form("band%d", i + 1));
-        canvas->Modified();
-        canvas->Update();
+    if (input.IsZombie()) throw std::runtime_error(std::string("Cannot open ") + input_path.Data());
+    std::unique_ptr<TFile> cuts;
+    if (std::filesystem::exists(cut_path.Data())) {
+        cuts.reset(TFile::Open(cut_path));
+        if (!cuts || cuts->IsZombie()) throw std::runtime_error("Cannot read saved cuts.");
+    }
+    if (overview) {
+        for (int seg = 1; seg <= 5; ++seg) {
+            const TString name = Form("amax_run%04d_seg%d", run, seg);
+            auto* canvas = dynamic_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject(name));
+            if (canvas) canvas->Clear();
+            else canvas = new TCanvas(name, name, 1200, 900);
+            canvas->Divide(4, 4);
+            for (int ch = 0; ch < 16; ++ch) {
+                canvas->cd(ch + 1);
+                draw_amax_channel(input, cuts.get(), seg, ch);
+            }
+            canvas->Update();
+        }
+        return;
     }
 
-    TFile output(output_path, "CREATE");
-    if (output.IsZombie())
-        throw std::runtime_error("Cannot create output; choose a new output filename.");
-    for (const auto& cut : cuts)
-        if (cut->Write() <= 0) throw std::runtime_error("Cannot write cut.");
-    TParameter<int>("segment", segment).Write();
-    TParameter<int>("channel", channel).Write();
-    std::cout << "Saved band1, band2 and band3 to " << output_path << std::endl;
+    auto* canvas = new TCanvas("", Form("Run %04d Seg%d Ch%d", run, segment, channel), 1000, 700);
+    auto* view = draw_amax_channel(input, cuts.get(), segment, channel);
+    cuts.reset();
+    canvas->Update();
+    if (view->GetEntries() == 0) throw std::runtime_error("Empty histogram; no cut saved.");
+    std::cout << "Click around the region, then double-click to close the polygon." << std::endl;
+    auto* cut = dynamic_cast<TCutG*>(canvas->WaitPrimitive("CUTG", "CutG"));
+    if (!cut || cut->GetN() < 4 || !(std::abs(cut->Area()) > 0))
+        throw std::runtime_error("Incomplete polygon; no cut saved.");
+    cut->SetName(Form("cut_seg%d_ch%d", segment, channel));
+    cut->SetVarX("energy_hard");
+    cut->SetVarY("amax");
+    cut->SetLineColor(kRed + 1);
+    cut->SetLineWidth(2);
+    TFile output(cut_path, "UPDATE");
+    if (output.IsZombie() || cut->Write(nullptr, TObject::kOverwrite) <= 0)
+        throw std::runtime_error("Cannot write cut.");
+    std::cout << "Saved " << cut->GetName() << " in " << cut_path << std::endl;
 }
