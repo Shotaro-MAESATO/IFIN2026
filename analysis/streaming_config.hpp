@@ -13,7 +13,7 @@ inline constexpr std::size_t waveform_block_bytes = 64 * 1024 * 1024;
 
 // Fail with a diagnostic before an unexpectedly high rate exhausts RAM.
 // This counts both queued and pending signals. Increase only with sufficient RAM.
-inline constexpr std::size_t max_buffered_signals = 10000000;
+inline constexpr std::size_t max_buffered_signals = 50000000;
 inline constexpr std::size_t alignment_samples_per_module = 20000;
 inline constexpr std::size_t max_alignment_pairs = 1000000;
 inline constexpr std::size_t max_event_signals = 10000;
