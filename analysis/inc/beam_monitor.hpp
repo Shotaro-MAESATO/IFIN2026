@@ -20,6 +20,9 @@ class BeamMonitor {
     std::optional<double> reset_time_ns;
     double elapsed = 0;
     std::vector<double> pulse_times;
+    double discarded_pulses = 0;
+    double reset_pulses = 0;
+    double analysis_pulses = 0;
 
 public:
     BeamMonitor()
@@ -48,28 +51,47 @@ public:
         rate.GetXaxis()->SetRange(right - beam_config::elapsed_display_bins + 1, right);
         if (!pulse) return;
         pulse_times.insert(std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns), time_ns);
-        if (reset_time_ns && time_ns <= *reset_time_ns) return;
+        if (analysis_time_ns && time_ns <= *analysis_time_ns) ++analysis_pulses;
+        if (reset_time_ns && time_ns <= *reset_time_ns) {
+            ++reset_pulses;
+            return;
+        }
         const double increment = charge > 0 ? charge : 1.0;
         rate.Fill(seconds, increment / (width * (charge > 0 ? beam_config::beam_charge_state : 1.0)));
 
     }
 
+    // Queries cover the active event window; older timestamps are summarized.
     double pulse_count_at(double time_ns) const
     {
-        const auto end = std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns);
-        const auto start = reset_time_ns
-            ? std::upper_bound(pulse_times.begin(), pulse_times.end(), *reset_time_ns) : pulse_times.begin();
-        return end > start ? end - start : 0;
+        const double count = discarded_pulses
+            + (std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns) - pulse_times.begin());
+        return std::max(0.0, count - reset_pulses);
+    }
+
+    void release_history_before(double time_ns)
+    {
+        const auto end = std::lower_bound(pulse_times.begin(), pulse_times.end(), time_ns);
+        const auto count = end - pulse_times.begin();
+        if (count < 4096) return;
+        discarded_pulses += count;
+        pulse_times.erase(pulse_times.begin(), end);
     }
 
     void set_analysis_time(double time_ns)
     {
-        if (std::isfinite(time_ns)) analysis_time_ns = time_ns;
+        if (std::isfinite(time_ns)) {
+            time_ns = std::max(time_ns, analysis_time_ns.value_or(time_ns));
+            analysis_time_ns = time_ns;
+            analysis_pulses = discarded_pulses
+                + (std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns) - pulse_times.begin());
+        }
     }
 
     void reset_histograms()
     {
         reset_time_ns = analysis_time_ns;
+        reset_pulses = analysis_pulses;
         rate.Reset("ICES");
         // Preserve the run time origin and already-read pulses after the reset boundary.
         // Buffered events still require their historical beam denominator.

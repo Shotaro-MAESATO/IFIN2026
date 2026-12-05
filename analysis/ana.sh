@@ -7,6 +7,8 @@
 #   ./ana.sh 0077 --wave -b  # Save original waveforms in built events.
 #   ./ana.sh 0077 --wave -b -n 3  # Use at most the first three completed splits.
 #   ./ana.sh 0020 --raw  # Read data/run0020.root instead.
+# Completed splits are snapshotted at startup and read one at a time.
+# No merged input ROOT file is created.
 # Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
 
 set -euo pipefail
@@ -92,12 +94,7 @@ fi
 mkdir -p rootfile
 stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
 staged_output="$stage_dir/${output##*/}"
-trap 'rm -f -- "$staged_output" "$stage_dir/wave.root"; rmdir -- "$stage_dir"' EXIT
-
-if [[ "$use_wave_splits" == true ]]; then
-    input="$stage_dir/wave.root"
-    root -l -b -q "tool/prepare_wave.C($((10#$run_id)),\"$input\",$max_files)"
-fi
+trap 'rm -f -- "$staged_output"; rmdir -- "$stage_dir"' EXIT
 
 # Let the foreground analyzer finalize its ROOT file on terminal interrupt.
 trap ':' INT
@@ -108,6 +105,14 @@ fi
 if [[ "$save_waveforms" == true ]]; then
     options+=(--wave)
 fi
-./analyzer "${options[@]}" "$input" "$staged_output"
+if [[ "$use_wave_splits" == true ]]; then
+    options+=(--wave-run "$((10#$run_id))")
+    if [[ "$max_files" != 0 ]]; then
+        options+=(--max-files "$max_files")
+    fi
+    ./analyzer "${options[@]}" "$staged_output"
+else
+    ./analyzer "${options[@]}" "$input" "$staged_output"
+fi
 mv -f -- "$staged_output" "$output"
 printf 'Saved: %s\n' "$output"

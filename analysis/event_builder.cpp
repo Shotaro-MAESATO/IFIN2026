@@ -1,3 +1,4 @@
+#include "streaming_config.hpp"
 #include "inc/analysis_interrupt.hpp"
 #include "event_trigger.hpp"
 #include "inc/event_builder.hpp"
@@ -106,6 +107,10 @@ std::map<int, ModuleTiming> synchronize_modules(ModuleBuffers& buffers, Long64_t
                 auto match = std::lower_bound(reference_times.begin(), reference_times.end(), earliest_ns);
                 for (; match != reference_times.end() && *match < latest_ns; ++match) {
                     const double difference = *match - hit.timestamp_ns;
+                    if (differences.size() >= streaming_config::max_alignment_pairs) {
+                        throw std::runtime_error("Timestamp alignment pair limit reached; check reference rate/setup "
+                                                 "or max_alignment_pairs in streaming_config.hpp");
+                    }
                     differences.push_back(difference);
                     result.before->Fill(difference);
                 }

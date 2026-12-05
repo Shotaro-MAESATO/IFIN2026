@@ -2,11 +2,16 @@
 
 #include <RtypesCore.h>
 #include <string>
+#include <vector>
 
 namespace ana {
 
 int analyze_wave_run(int run, const std::string& output, bool build_events, int port,
-                     const std::string& address, int verbose, bool save_waveforms);
+                     const std::string& address, int verbose, bool save_waveforms, unsigned max_files = 0);
+
+int analyze_files(const std::vector<std::string>& inputs, const std::string& output,
+                  const char* lut_path, bool build_events, int port, const std::string& address,
+                  int verbose, bool save_waveforms, Long64_t alignment_entries);
 
 int follow_wave_files(const std::string& directory, bool build_events, int port, const std::string& address);
 

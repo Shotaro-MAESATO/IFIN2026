@@ -70,10 +70,12 @@ int main(int argc, char* argv[])
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
                   << " [-b] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
+        std::cerr << "       analyzer --wave-run RUN [--max-files N] [-b] [output.root] [--online PORT]\n";
         std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
     int wave_run = -1;
+    unsigned max_files = 0;
     bool follow = false;
     bool build_events = false;
     int online_port = 0;
@@ -83,7 +85,12 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
+        if (argument == "--max-files" && i + 1 < argc) {
+            const std::string number = argv[++i];
+            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), max_files);
+            if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || max_files == 0)
+                return usage();
+        } else if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
             const std::string number = argv[++i];
             const auto parsed = std::from_chars(number.data(), number.data() + number.size(), wave_run);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()
@@ -123,7 +130,7 @@ int main(int argc, char* argv[])
             return usage();
         }
     }
-    if (paths.size() > 3 || (!online_address.empty() && online_port == 0)) {
+    if (paths.size() > 3 || (max_files && wave_run < 0) || (!online_address.empty() && online_port == 0)) {
         return usage();
     }
 
@@ -136,9 +143,9 @@ int main(int argc, char* argv[])
             online_address = detect_lan_address();
         }
         if (wave_run >= 0) {
-            if (follow || !online_port || paths.size() > 1) return usage();
+            if (follow || paths.size() > 1 || (online_port == 0 && paths.empty())) return usage();
             return ana::analyze_wave_run(wave_run, paths.empty() ? "" : paths.front(), build_events, online_port,
-                                         online_address, verbose_level, save_waveforms);
+                                         online_address, verbose_level, save_waveforms, max_files);
         }
         if (follow) {
             if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {
