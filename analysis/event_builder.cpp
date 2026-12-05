@@ -296,10 +296,10 @@ struct EventBuilder::State {
     std::unique_ptr<CoincidenceHistograms> histograms;
 };
 
-void EventTriggerConfig::validate() const
+void EventTriggerConfig::validate(bool require_source) const
 {
-    if (sources.empty()) {
-        throw std::invalid_argument("Configure at least one event trigger source in event_trigger.hpp");
+    if (require_source && sources.empty()) {
+        throw std::invalid_argument("Configure at least one event trigger source in analysis.toml");
     }
     const double width_ns = before_ns + after_ns;
     if (!std::isfinite(before_ns) || !std::isfinite(after_ns)

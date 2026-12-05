@@ -12,6 +12,8 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -63,19 +65,41 @@ std::string detect_lan_address()
     return selected;
 }
 
+std::string run_filename(int run, bool built)
+{
+    std::ostringstream name;
+    name << (built ? "event" : "run") << std::setw(4) << std::setfill('0') << run << ".root";
+    return name.str();
+}
+
+std::string run_output(int run, bool built)
+{
+    const auto path = std::filesystem::path(ana::analysis_config::output_path) / run_filename(run, built);
+    std::filesystem::create_directories(path.parent_path());
+    return path.string();
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
 {
     std::signal(SIGINT, ana::interrupt_analysis);
+    try {
+        ana::analysis_config::load_file();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
                   << " [-b] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
         std::cerr << "       analyzer --wave-run RUN [--max-files N] [-b] [output.root] [--online PORT]\n";
+        std::cerr << "       analyzer --raw-run RUN [-b] [output.root]\n";
         std::cerr << "       analyzer --follow [-b] --online PORT [--bind IPv4] [wave-directory]\n";
         return 1;
     };
     int wave_run = -1;
+    int raw_run = -1;
     unsigned max_files = 0;
     bool follow = false;
     bool build_events = false;
@@ -86,21 +110,24 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        // The shell frontend queries the compiled path instead of parsing a C++ header.
-        if (argument == "--print-input-path") {
+        // Frontends query validated runtime paths through the analyzer.
+        if (argument == "--print-input-path" || argument == "--print-output-path") {
             if (argc != 2) return usage();
-            std::cout << ana::analysis_config::input_file_path << '\n';
+            std::cout << (argument == "--print-input-path" ? ana::analysis_config::input_file_path
+                                                         : ana::analysis_config::output_path) << '\n';
             return 0;
         } else if (argument == "--max-files" && i + 1 < argc) {
             const std::string number = argv[++i];
             const auto parsed = std::from_chars(number.data(), number.data() + number.size(), max_files);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || max_files == 0)
                 return usage();
-        } else if (argument == "--wave-run" && i + 1 < argc && wave_run < 0) {
+        } else if ((argument == "--wave-run" || argument == "--raw-run") && i + 1 < argc) {
+            auto& run = argument == "--wave-run" ? wave_run : raw_run;
+            if (run >= 0) return usage();
             const std::string number = argv[++i];
-            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), wave_run);
+            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), run);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()
-                || wave_run < 0 || wave_run > 9999) return usage();
+                || run < 0 || run > 9999) return usage();
         } else if (argument == "--wave") {
             save_waveforms = true;
         } else if (argument == "--no-waveforms") {
@@ -136,7 +163,8 @@ int main(int argc, char* argv[])
             return usage();
         }
     }
-    if (paths.size() > 3 || (max_files && wave_run < 0) || (!online_address.empty() && online_port == 0)) {
+    if (paths.size() > 3 || (wave_run >= 0 && raw_run >= 0) || (follow && raw_run >= 0)
+        || (max_files && wave_run < 0) || (!online_address.empty() && online_port == 0)) {
         return usage();
     }
 
@@ -149,10 +177,19 @@ int main(int argc, char* argv[])
         if (online_port != 0 && (online_address.empty() || online_address == "auto")) {
             online_address = detect_lan_address();
         }
+        std::cerr << "Configuration: analysis.toml\n" << ana::analysis_config::configuration_text << '\n';
         if (wave_run >= 0) {
-            if (follow || paths.size() > 1 || (online_port == 0 && paths.empty())) return usage();
-            return ana::analyze_wave_run(wave_run, paths.empty() ? "" : paths.front(), build_events, online_port,
+            if (follow || paths.size() > 1) return usage();
+            const auto output = paths.empty() ? (online_port ? "" : run_output(wave_run, build_events)) : paths.front();
+            return ana::analyze_wave_run(wave_run, output, build_events, online_port,
                                          online_address, verbose_level, save_waveforms, max_files);
+        }
+        if (raw_run >= 0) {
+            if (paths.size() > 1) return usage();
+            const auto input = ana::default_wave_directory() / run_filename(raw_run, false);
+            const auto output = paths.empty() ? (online_port ? "" : run_output(raw_run, build_events)) : paths.front();
+            return ana::analyze_run(input.c_str(), output.c_str(), lut_path, build_events,
+                                    alignment_entries, online_port, online_address, verbose_level, save_waveforms);
         }
         if (follow) {
             if (online_port == 0 || paths.size() > 1 || verbose_level != 0) {
@@ -176,8 +213,9 @@ int main(int argc, char* argv[])
             if (run_number.find_first_not_of("0123456789") != std::string::npos) {
                 throw std::invalid_argument("Expected input filename runN.root to infer the output path");
             }
-            output_path = std::string(build_events ? "rootfile/event" : "rootfile/run")
-                + run_number + ".root";
+            output_path = (std::filesystem::path(ana::analysis_config::output_path)
+                / (std::string(build_events ? "event" : "run") + run_number + ".root")).string();
+            std::filesystem::create_directories(std::filesystem::path(output_path).parent_path());
         }
         std::cerr << "Mode: " << (build_events ? "event build" : "singles") << '\n';
         // Read mapped signals, optionally align and group them, then analyze and write the ROOT output.

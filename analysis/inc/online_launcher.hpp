@@ -48,19 +48,27 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
     const auto directory = fs::absolute(__FILE__).parent_path().parent_path();
     std::ostringstream run;
     run << std::setw(4) << std::setfill('0') << run_number;
-    const auto input = (fs::path(ana::analysis_config::input_file_path)
-        / ("run" + run.str() + ".root")).string();
-    if (!wave_input && !fs::is_regular_file(directory / input)) {
-        throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
-    }
     const auto build_command = "make -C " + quote_shell_argument(directory.string()) + " analyzer";
     const int build_status = gSystem->Exec(build_command.c_str());
     if (interrupted_command(build_status)) return;
     if (build_status != 0) {
         throw std::runtime_error("Could not build the online analyzer");
     }
-    const auto default_output = std::string("rootfile/") + (build_events ? "event" : "run")
-        + run.str() + "_online.root";
+    std::string input;
+    std::string default_output;
+    if (!wave_input) {
+        const auto query = "cd " + quote_shell_argument(directory.string()) + " && ./analyzer ";
+        const std::string input_directory = gSystem->GetFromPipe((query + "--print-input-path").c_str()).Data();
+        const std::string output_directory = gSystem->GetFromPipe((query + "--print-output-path").c_str()).Data();
+        if (input_directory.empty() || output_directory.empty())
+            throw std::runtime_error("Cannot read input/output paths from analysis.toml");
+        input = (fs::path(input_directory) / ("run" + run.str() + ".root")).string();
+        if (!fs::is_regular_file(directory / input))
+            throw std::runtime_error("Input ROOT file not found: " + input);
+        default_output = (fs::path(output_directory)
+            / (std::string(build_events ? "event" : "run") + run.str() + "_online.root")).string();
+        fs::create_directories(directory / output_directory);
+    }
     const auto output = *output_path ? fs::path(output_path).string() : default_output;
     const auto bind_option = *bind_address
         ? " --bind " + quote_shell_argument(bind_address) : std::string();

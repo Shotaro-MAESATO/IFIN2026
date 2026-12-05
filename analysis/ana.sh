@@ -9,7 +9,8 @@
 #   ./ana.sh 0020 --raw  # Read data/run0020.root instead.
 # Completed splits are snapshotted at startup and read one at a time.
 # No merged input ROOT file is created.
-# Outputs are written to rootfile/run0020.root or rootfile/event0020.root.
+# Input/output directories and event triggers are read from analysis.toml.
+# Output filenames are run0020.root or event0020.root.
 
 set -euo pipefail
 
@@ -77,26 +78,6 @@ if [[ ! -x ./analyzer ]]; then
     exit 1
 fi
 
-filename="run${run_id}.root"
-input=""
-if [[ "$use_wave_splits" == false ]]; then
-    input_directory=$(./analyzer --print-input-path)
-    input="$input_directory/$filename"
-    if [[ ! -f "$input" ]]; then
-        printf 'Input not found: %s\n' "$input" >&2
-        exit 1
-    fi
-fi
-
-output="rootfile/$filename"
-if [[ "$build_events" == true ]]; then
-    output="rootfile/event${run_id}.root"
-fi
-mkdir -p rootfile
-stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
-staged_output="$stage_dir/${output##*/}"
-trap 'rm -f -- "$staged_output"; rmdir -- "$stage_dir"' EXIT
-
 # Let the foreground analyzer finalize its ROOT file on terminal interrupt.
 trap ':' INT
 options=(--verbose "$verbose_level")
@@ -111,9 +92,7 @@ if [[ "$use_wave_splits" == true ]]; then
     if [[ "$max_files" != 0 ]]; then
         options+=(--max-files "$max_files")
     fi
-    ./analyzer "${options[@]}" "$staged_output"
 else
-    ./analyzer "${options[@]}" "$input" "$staged_output"
+    options+=(--raw-run "$((10#$run_id))")
 fi
-mv -f -- "$staged_output" "$output"
-printf 'Saved: %s\n' "$output"
+./analyzer "${options[@]}"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../streaming_config.hpp"
+#include "../analysis_config.hpp"
 
 #include <RtypesCore.h>
 #include <cstdlib>
@@ -88,8 +89,10 @@ public:
         if (waveform.empty()) return {};
         if (directory.empty()) {
             const auto* override_path = std::getenv("IFIN_WAVEFORM_TMPDIR");
-            const auto base = std::filesystem::absolute(override_path && *override_path
-                ? override_path : streaming_config::waveform_temp_directory);
+            std::filesystem::path base = analysis_config::output_path;
+            if (*streaming_config::waveform_temp_directory) base = streaming_config::waveform_temp_directory;
+            if (override_path && *override_path) base = override_path;
+            base = std::filesystem::absolute(base);
             std::filesystem::create_directories(base);
             auto pattern = (base / ".ifin-waveforms.XXXXXX").string();
             const auto* path = mkdtemp(pattern.data());

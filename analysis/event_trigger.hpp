@@ -7,7 +7,7 @@ namespace ana {
 
 // Estimate and apply inter-module offsets. False enables temporary unaligned building.
 // Reference advance and BGO time corrections still apply independently.
-inline constexpr bool apply_module_time_offsets = true;
+inline bool apply_module_time_offsets = true;
 
 // Subtract these advances after module alignment, before coincidence building.
 // Positive values move signals earlier; negative values move them later.
@@ -24,9 +24,10 @@ inline constexpr double scintillator_time_advance_ns(DetectorType type)
 }
 
 // Maximum out-of-order interval buffered by the live event builder (ns).
-inline constexpr double follow_reorder_ns = 30.0e9;
+inline double follow_reorder_ns = 30.0e9;
 
-inline const EventTriggerConfig event_trigger{
+// Input/output and these trigger values are overridden by analysis.toml at startup.
+inline EventTriggerConfig event_trigger{
     75.0,  // Window before the trigger, in ns.
     75.0,  // Window after the trigger, in ns.
     {

@@ -24,7 +24,7 @@ struct EventTriggerConfig {
     double after_ns;
     std::vector<EventTriggerSource> sources;
 
-    void validate() const;
+    void validate(bool require_source = true) const;
 
     bool matches(const DetectorAddress& address, int hit_module) const
     {

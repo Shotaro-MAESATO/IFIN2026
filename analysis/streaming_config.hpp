@@ -5,7 +5,8 @@
 namespace ana::streaming_config {
 
 // Use the output disk by default. Override with IFIN_WAVEFORM_TMPDIR if needed.
-inline constexpr const char* waveform_temp_directory = "rootfile";
+// Empty uses the runtime output_path from analysis.toml.
+inline constexpr const char* waveform_temp_directory = "";
 
 // Payloads in the reorder buffer live in temporary files, released after consumption.
 inline constexpr std::size_t waveform_block_bytes = 64 * 1024 * 1024;
