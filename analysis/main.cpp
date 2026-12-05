@@ -1,4 +1,5 @@
 #include "inc/analyzer.hpp"
+#include "analysis_config.hpp"
 #include "carbon12_analysis.hpp"
 #include "inc/analysis_interrupt.hpp"
 #include "inc/wave_splits.hpp"
@@ -85,7 +86,12 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        if (argument == "--max-files" && i + 1 < argc) {
+        // The shell frontend queries the compiled path instead of parsing a C++ header.
+        if (argument == "--print-input-path") {
+            if (argc != 2) return usage();
+            std::cout << ana::analysis_config::input_file_path << '\n';
+            return 0;
+        } else if (argument == "--max-files" && i + 1 < argc) {
             const std::string number = argv[++i];
             const auto parsed = std::from_chars(number.data(), number.data() + number.size(), max_files);
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || max_files == 0)
@@ -135,7 +141,8 @@ int main(int argc, char* argv[])
     }
 
     constexpr Long64_t alignment_entries = 100000;
-    const char* input_path = paths.empty() ? "data/run0020.root" : paths[0].c_str();
+    const auto default_input = (ana::default_wave_directory() / "run0020.root").string();
+    const char* input_path = paths.empty() ? default_input.c_str() : paths[0].c_str();
     const char* lut_path = paths.size() == 3 ? paths[2].c_str() : "lut/modules.txt";
 
     try {

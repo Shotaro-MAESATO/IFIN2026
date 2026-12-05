@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../analysis_config.hpp"
+
 #include <TFile.h>
 
 #include <filesystem>
@@ -16,7 +18,7 @@ using Catalog = std::map<Split, std::filesystem::path>;
 
 inline std::filesystem::path default_wave_directory()
 {
-    return "data";
+    return analysis_config::input_file_path;
 }
 
 inline Catalog find_splits(const std::filesystem::path& directory)

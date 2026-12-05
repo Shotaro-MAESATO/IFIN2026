@@ -72,25 +72,26 @@ fi
 printf -v run_id '%04d' "$((10#$run_number))"
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-filename="run${run_id}.root"
-input="data/$filename"
-if [[ ! -f "$input" && -f "$filename" ]]; then
-    input="$filename"
-fi
-if [[ "$use_wave_splits" == false && ! -f "$input" ]]; then
-    printf 'Input not found: %s\n' "$input" >&2
+if [[ ! -x ./analyzer ]]; then
+    printf 'Analyzer not found. Run make analyzer in %s first.\n' "$PWD" >&2
     exit 1
+fi
+
+filename="run${run_id}.root"
+input=""
+if [[ "$use_wave_splits" == false ]]; then
+    input_directory=$(./analyzer --print-input-path)
+    input="$input_directory/$filename"
+    if [[ ! -f "$input" ]]; then
+        printf 'Input not found: %s\n' "$input" >&2
+        exit 1
+    fi
 fi
 
 output="rootfile/$filename"
 if [[ "$build_events" == true ]]; then
     output="rootfile/event${run_id}.root"
 fi
-if [[ ! -x ./analyzer ]]; then
-    printf 'Analyzer not found. Run make analyzer in %s first.\n' "$PWD" >&2
-    exit 1
-fi
-
 mkdir -p rootfile
 stage_dir=$(mktemp -d "rootfile/.ana-${run_id}.XXXXXX")
 staged_output="$stage_dir/${output##*/}"

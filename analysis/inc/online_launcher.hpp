@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../analysis_config.hpp"
+
 #include <TSystem.h>
 
 #include <csignal>
@@ -46,7 +48,8 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
     const auto directory = fs::absolute(__FILE__).parent_path().parent_path();
     std::ostringstream run;
     run << std::setw(4) << std::setfill('0') << run_number;
-    const auto input = "data/run" + run.str() + ".root";
+    const auto input = (fs::path(ana::analysis_config::input_file_path)
+        / ("run" + run.str() + ".root")).string();
     if (!wave_input && !fs::is_regular_file(directory / input)) {
         throw std::runtime_error("Input ROOT file not found: " + (directory / input).string());
     }
