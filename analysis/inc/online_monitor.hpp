@@ -62,7 +62,7 @@ public:
         server.SetItemField("/", "_drawitem",
             "[Objects/beam/h_current,Objects/beam/h_12C_444_per_beam_pulse,"
             "Objects/silicon/hit/ohmic,Objects/analysis/kinematics/kinema_alpha]");
-        server.SetItemField("/", "_drawopt", "[hist,hist,colz l,colz]");
+        server.SetItemField("/", "_drawopt", "[E1 P,E1 P,colz l,colz]");
         std::signal(SIGINT, interrupt_analysis);
         std::cerr << "Online monitor: " << url << '\n';
     }
@@ -117,7 +117,7 @@ public:
             "[Objects/beam/h_current,Objects/beam/h_12C_444_per_beam_pulse,"
             "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction,"
             "Objects/silicon/hit/silicon_hit_comparison,Objects/analysis/kinematics/kinema_alpha]");
-        server.SetItemField("/", "_drawopt", "[hist,hist,colz l,colz l,colz text,colz]");
+        server.SetItemField("/", "_drawopt", "[E1 P,E1 P,colz l,colz l,colz text,colz]");
     }
 
     void wait_for_interrupt(Long64_t processed)
