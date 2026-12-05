@@ -69,7 +69,7 @@ public:
     {
         if (port > 0) {
             monitor = std::make_unique<OnlineMonitor>(port, address, build, silicon, reference, labr,
-                                                     bgo, event_analysis, true);
+                                                     bgo, event_analysis);
             monitor->register_beam(beam);
         }
         if (build) {
@@ -88,7 +88,7 @@ public:
                 builder = std::make_unique<EventBuilder>(unaligned_modules, event_trigger, reference_module);
                 if (monitor) {
                     monitor->register_event_build_histograms(*builder);
-                    monitor->show_coincidence_panels(builder->histogram_directory());
+                    monitor->show_coincidence_panels();
                 }
             } else if (!ref_channels.count(reference_module)) {
                 throw std::runtime_error("Timestamp alignment requires a reference signal for manifest-first module " + std::to_string(reference_module));
@@ -293,7 +293,7 @@ private:
         sample.clear();
         if (monitor) {
             monitor->register_event_build_histograms(*builder);
-            monitor->show_coincidence_panels(builder->histogram_directory());
+            monitor->show_coincidence_panels();
         }
         return true;
     }

@@ -36,7 +36,7 @@ public:
     OnlineMonitor(int port, const std::string& address, bool build_events,
                   ana::SiliconAnalysis& silicon,
                   ana::ReferenceAnalysis& reference, ana::ScintillatorAnalysis& labr,
-                  ana::ScintillatorAnalysis& bgo, ana::EventAnalysis& event_analysis, bool follow = false)
+                  ana::ScintillatorAnalysis& bgo, ana::EventAnalysis& event_analysis)
         : silicon(silicon),
           reference(reference),
           labr(labr),
@@ -60,14 +60,9 @@ public:
         server.SetItemField("/", "_monitoring", "1000");
         server.SetItemField("/", "_layout", "grid2x2");
         server.SetItemField("/", "_drawitem",
-                            "[Objects/reference/ref_event_status,Objects/silicon/hit/silicon_hit_comparison,"
-                            "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction]");
-        server.SetItemField("/", "_drawopt", "[hist,colz text,colz l,colz l]");
-        if (follow && !build_events) {
-            server.SetItemField("/", "_drawitem",
-                "[Objects/ROSPHERE/A/adc/labr_adc_A1,Objects/BGO/A/adc/bgo_adc_A1,"
-                "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction]");
-        }
+            "[Objects/beam/h_current,Objects/beam/h_12C_444_per_beam_pulse,"
+            "Objects/silicon/hit/ohmic,Objects/analysis/kinematics/kinema_alpha]");
+        server.SetItemField("/", "_drawopt", "[hist,hist,colz l,colz]");
         std::signal(SIGINT, interrupt_analysis);
         std::cerr << "Online monitor: " << url << '\n';
     }
@@ -115,14 +110,13 @@ public:
         });
     }
 
-    void show_coincidence_panels(const std::string& directory)
+    void show_coincidence_panels()
     {
-        const auto prefix = "Objects/" + online_event_build_directory(directory);
-        const auto items = "[Objects/reference/ref_event_status,Objects/silicon/hit/multi,"
-            "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction,"
-            "Objects/silicon/hit/silicon_hit_comparison," + prefix + "/trigger_time_vs_event]";
         server.SetItemField("/", "_layout", "grid2x3");
-        server.SetItemField("/", "_drawitem", items.c_str());
+        server.SetItemField("/", "_drawitem",
+            "[Objects/beam/h_current,Objects/beam/h_12C_444_per_beam_pulse,"
+            "Objects/silicon/hit/ohmic,Objects/silicon/hit/junction,"
+            "Objects/silicon/hit/silicon_hit_comparison,Objects/analysis/kinematics/kinema_alpha]");
         server.SetItemField("/", "_drawopt", "[hist,hist,colz l,colz l,colz text,colz]");
     }
 
