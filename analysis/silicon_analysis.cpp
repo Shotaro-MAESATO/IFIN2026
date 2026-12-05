@@ -322,10 +322,10 @@ struct SiliconAnalysis::State {
     template <typename Visitor>
     void visit_canvases(Visitor visit)
     {
+        // Keep comparison canvases together, in segment and channel order.
         for (int segment = 1; segment <= silicon_segment_count; ++segment) {
-            const auto directory = "silicon/amax_energy/seg" + std::to_string(segment);
             for (const auto& canvas : energy_histograms[segment - 1].comparison_canvases) {
-                visit(directory.c_str(), *canvas);
+                visit("silicon/amax_energy", *canvas);
             }
         }
     }
@@ -679,8 +679,8 @@ void SiliconAnalysis::write(TDirectory& output) const
                                      + "/" + histogram.GetName());
         }
     };
-    state->visit_histograms(write_object);
     state->visit_canvases(write_object);
+    state->visit_histograms(write_object);
 }
 
 void SiliconAnalysis::register_histograms(THttpServer& server) const
@@ -688,8 +688,8 @@ void SiliconAnalysis::register_histograms(THttpServer& server) const
     auto register_object = [&server](const char* directory, TObject& object) {
         server.Register(directory, &object);
     };
-    state->visit_histograms(register_object);
     state->visit_canvases(register_object);
+    state->visit_histograms(register_object);
 }
 
 void SiliconAnalysis::reset_histograms()
