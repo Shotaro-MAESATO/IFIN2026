@@ -16,9 +16,6 @@ using Catalog = std::map<Split, std::filesystem::path>;
 
 inline std::filesystem::path default_wave_directory()
 {
-    // Gant keeps wave splits beside the checkout and merged runs in analysis/data.
-    const std::filesystem::path gant_directory = "../rawdata/wave";
-    if (std::filesystem::is_directory(gant_directory)) return gant_directory;
     return "data";
 }
 
