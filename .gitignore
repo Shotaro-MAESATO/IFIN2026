@@ -3,6 +3,8 @@
 *.root
 *.pcm
 /analysis/analyzer
+/vroot/vroot
+/vroot/build/
 /analysis/build/
 /analysis/data/
 /analysis/rootfile/
