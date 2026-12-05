@@ -9,7 +9,8 @@
 #   ./ana.sh 0020 --raw  # Read data/run0020.root instead.
 # Completed splits are snapshotted at startup and read one at a time.
 # No merged input ROOT file is created.
-# Input/output directories and event triggers are read from analysis.toml.
+# Input/output directories: analysis_config.hpp. Triggers: event_trigger.hpp.
+# Rebuild with make analyzer after editing these headers.
 # Output filenames are run0020.root or event0020.root.
 
 set -euo pipefail

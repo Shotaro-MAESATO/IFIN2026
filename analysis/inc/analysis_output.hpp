@@ -65,8 +65,6 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
                                       ReferenceAnalysis& reference_analysis, EventBuilder* event_builder, EventAnalysis& event_analysis)
 {
     make_directory(output, "analysis");
-    const TNamed runtime_settings("analysis_configuration", analysis_config::configuration_text.c_str());
-    if (output.WriteTObject(&runtime_settings) <= 0) throw std::runtime_error("Cannot write runtime configuration");
     const TNamed energy_definition("reconstructed_energy_definition", "Summed calibrated Junction energy [MeV]");
     const TNamed alpha_cuts("alpha_cut_file", carbon12::alpha_cut_file.c_str());
     const TNamed silicon_calibration("silicon_calibration_file", analysis_config::silicon_calibration);

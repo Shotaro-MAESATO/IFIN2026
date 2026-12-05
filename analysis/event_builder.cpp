@@ -299,7 +299,7 @@ struct EventBuilder::State {
 void EventTriggerConfig::validate(bool require_source) const
 {
     if (require_source && sources.empty()) {
-        throw std::invalid_argument("Configure at least one event trigger source in analysis.toml");
+        throw std::invalid_argument("Configure at least one event trigger source in event_trigger.hpp");
     }
     const double width_ns = before_ns + after_ns;
     if (!std::isfinite(before_ns) || !std::isfinite(after_ns)

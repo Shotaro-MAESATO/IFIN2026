@@ -84,12 +84,6 @@ std::string run_output(int run, bool built)
 int main(int argc, char* argv[])
 {
     std::signal(SIGINT, ana::interrupt_analysis);
-    try {
-        ana::analysis_config::load_file();
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
     const auto usage = [&] {
         std::cerr << "Usage: " << argv[0]
                   << " [-b] [--verbose 0|1] [--wave] [--online PORT [--bind auto|IPv4]] [input.root [output.root [lut/modules.txt]]]" << '\n';
@@ -110,7 +104,7 @@ int main(int argc, char* argv[])
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
-        // Frontends query validated runtime paths through the analyzer.
+        // Frontends query the paths compiled from analysis_config.hpp.
         if (argument == "--print-input-path" || argument == "--print-output-path") {
             if (argc != 2) return usage();
             std::cout << (argument == "--print-input-path" ? ana::analysis_config::input_file_path
@@ -177,7 +171,6 @@ int main(int argc, char* argv[])
         if (online_port != 0 && (online_address.empty() || online_address == "auto")) {
             online_address = detect_lan_address();
         }
-        std::cerr << "Configuration: analysis.toml\n" << ana::analysis_config::configuration_text << '\n';
         if (wave_run >= 0) {
             if (follow || paths.size() > 1) return usage();
             const auto output = paths.empty() ? (online_port ? "" : run_output(wave_run, build_events)) : paths.front();

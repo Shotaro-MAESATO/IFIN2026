@@ -5,7 +5,7 @@
 namespace ana::streaming_config {
 
 // Use the output disk by default. Override with IFIN_WAVEFORM_TMPDIR if needed.
-// Empty uses the runtime output_path from analysis.toml.
+// Empty uses output_path from analysis_config.hpp.
 inline constexpr const char* waveform_temp_directory = "";
 
 // Payloads in the reorder buffer live in temporary files, released after consumption.

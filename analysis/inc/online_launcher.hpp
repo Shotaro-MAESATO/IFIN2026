@@ -61,7 +61,7 @@ inline void run(int run_number = 20, bool build_events = false, int port = 5955,
         const std::string input_directory = gSystem->GetFromPipe((query + "--print-input-path").c_str()).Data();
         const std::string output_directory = gSystem->GetFromPipe((query + "--print-output-path").c_str()).Data();
         if (input_directory.empty() || output_directory.empty())
-            throw std::runtime_error("Cannot read input/output paths from analysis.toml");
+            throw std::runtime_error("Cannot query compiled input/output paths from analyzer");
         input = (fs::path(input_directory) / ("run" + run.str() + ".root")).string();
         if (!fs::is_regular_file(directory / input))
             throw std::runtime_error("Input ROOT file not found: " + input);
