@@ -13,3 +13,7 @@
 /*.pdf
 
 /fusion/
+
+# ROOT ACLiC build artifacts.
+/analysis/macro/*_C.so
+/analysis/macro/*_C.d

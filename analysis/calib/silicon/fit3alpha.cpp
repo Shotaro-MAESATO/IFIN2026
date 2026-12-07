@@ -1,8 +1,11 @@
+#pragma once
+
 #include "../../inc/detector_lookup.hpp"
 #include "../../inc/detector_type.hpp"
 
 #include <TFile.h>
 #include <TTree.h>
+#include <TChain.h>
 #include <TLeaf.h>
 #include <TH1D.h>
 #include <TF1.h>
@@ -37,7 +40,10 @@ namespace Fit3AlphaSettings {
 void fit3alpha(const char* inputFile = "",
                const char* inputTreeName = "tree", const char* outputFile = "",
                double searchMin = Fit3AlphaSettings::searchMin,
-               double searchMax = Fit3AlphaSettings::searchMax) {
+               double searchMax = Fit3AlphaSettings::searchMax,
+               TTree* providedTree = nullptr,
+               const char* parameterFileName = "calib_param.txt",
+               const char* parameterDirectory = "") {
     namespace fs = std::filesystem;
     const auto macroDirectory = fs::absolute(__FILE__).parent_path();
     const auto analysisDirectory = macroDirectory.parent_path().parent_path();
@@ -49,26 +55,39 @@ void fit3alpha(const char* inputFile = "",
     if (runName.rfind("event", 0) == 0) {
         runName.replace(0, 5, "run");
     }
-    const auto paramDirectory = macroDirectory / "param" / runName;
+    const fs::path paramDirectory = *parameterDirectory ? fs::path(parameterDirectory)
+        : macroDirectory / "param" / runName;
     const std::string outputStem = inputPath.stem().string() + "_fit3alpha";
     const fs::path outputPath = *outputFile ? fs::path(outputFile)
         : logDirectory / (outputStem + ".root");
-    const auto textPath = logDirectory / (outputPath.stem().string() + ".txt");
-    const auto paramPath = paramDirectory / "calib_param.txt";
-    const auto siliconParamPath = paramDirectory / "calib_param_si.txt";
+    const auto textPath = (providedTree ? outputPath.parent_path() : logDirectory)
+        / (outputPath.stem().string() + ".txt");
+    const auto paramPath = paramDirectory / parameterFileName;
+    const auto siliconParamPath = paramDirectory
+        / (fs::path(parameterFileName).stem().string() + "_si.txt");
     fs::create_directories(logDirectory);
     fs::create_directories(paramDirectory);
+    if (!outputPath.parent_path().empty()) fs::create_directories(outputPath.parent_path());
     for (const auto& path : {outputPath, textPath, paramPath, siliconParamPath}) {
         if (fs::exists(path)) {
             std::cerr << "Output already exists: " << path << '\n';
             return;
         }
     }
-    std::unique_ptr<TFile> input(TFile::Open(inputPath.c_str(), "READ"));
-    if (!input || input->IsZombie()) return;
-    auto* tree = input->Get<TTree>(inputTreeName);
-    if (!tree) { std::cerr << "Input tree not found\n"; return; }
-    const char* adcName = tree->GetBranch("adc") ? "adc" : "energy";
+    std::unique_ptr<TFile> input;
+    TTree* tree = providedTree;
+    if (!tree) {
+        input.reset(TFile::Open(inputPath.c_str(), "READ"));
+        if (!input || input->IsZombie()) return;
+        tree = input->Get<TTree>(inputTreeName);
+    }
+    if (!tree || tree->GetEntries() == 0 || tree->LoadTree(0) < 0) {
+        std::cerr << "Input tree is missing or empty\n";
+        return;
+    }
+    // The wave tree stores the hardware ADC in energy, not a calibrated energy.
+    const char* adcName = std::string(tree->GetName()) == "wave" ? "energy"
+        : (tree->GetBranch("adc") ? "adc" : "energy");
     for (auto name : {"module", "channel", adcName}) {
         auto* leaf = tree->GetLeaf(name);
         if (!leaf || leaf->GetLenStatic() != 1 || leaf->GetLeafCount()) {
@@ -79,19 +98,41 @@ void fit3alpha(const char* inputFile = "",
     const auto lut = ana::load_all_module_luts(analysisDirectory / "lut" / "modules.txt");
     tree->SetBranchStatus("*", 0);
     for (auto name : {"module", "channel", adcName}) tree->SetBranchStatus(name, 1);
-    std::array<std::unique_ptr<TH1D>,96> histograms;
-    for (int index=0; index<96; ++index) {
-        const int binWidth = (index/32 == 0 && index%32 < 16) ? 1 : 2;
-        histograms[index].reset(new TH1D(Form("energy_m%d_ch%02d", index/32,index%32),
-            Form("Module %d Channel %d;Energy [ADC];Counts / %d ADC",index/32,index%32,binWidth),65536/binWidth,0,65536));
-        histograms[index]->SetDirectory(nullptr);
+    std::vector<ana::ModuleChannel> channels;
+    if (providedTree) {
+        for (const auto& [channel, address] : lut) {
+            if (address.detector_type == static_cast<int>(ana::DetectorType::Silicon))
+                channels.push_back(channel);
+        }
+    } else {
+        for (int module = 0; module < 3; ++module)
+            for (int channel = 0; channel < 32; ++channel)
+                channels.emplace_back(module, channel);
     }
-    for (Long64_t entry=0; entry<tree->GetEntries(); ++entry) {
-        tree->GetEntry(entry);
+    if (channels.empty()) throw std::runtime_error("No silicon channels configured in LUT");
+    auto isOhmic = [&](int module, int channel) {
+        const auto address = ana::find_detector_address(lut, module, channel);
+        return address && address->detector_type == static_cast<int>(ana::DetectorType::Silicon)
+            && address->detector_seg == 5;
+    };
+    std::vector<std::unique_ptr<TH1D>> histograms;
+    std::map<ana::ModuleChannel, std::size_t> histogramIndices;
+    for (const auto& [module, channel] : channels) {
+        const int binWidth = isOhmic(module, channel) ? 1 : 2;
+        histogramIndices.emplace(ana::ModuleChannel{module, channel}, histograms.size());
+        auto histogram = std::make_unique<TH1D>(Form("energy_m%d_ch%02d", module, channel),
+            Form("Module %d Channel %d;ADC;Counts / %d ADC", module, channel, binWidth),
+            65536 / binWidth, 0, 65536);
+        histogram->SetDirectory(nullptr);
+        histograms.push_back(std::move(histogram));
+    }
+    for (Long64_t entry = 0; entry < tree->GetEntries(); ++entry) {
+        if (tree->GetEntry(entry) <= 0) throw std::runtime_error("Cannot read calibration input entry");
         const int module = tree->GetLeaf("module")->GetValue();
         const int channel = tree->GetLeaf("channel")->GetValue();
-        if (module>=0 && module<3 && channel>=0 && channel<32)
-            histograms[module*32+channel]->Fill(tree->GetLeaf(adcName)->GetValue());
+        const auto found = histogramIndices.find({module, channel});
+        if (found != histogramIndices.end())
+            histograms[found->second]->Fill(tree->GetLeaf(adcName)->GetValue());
     }
     std::unique_ptr<TFile> output(TFile::Open(outputPath.c_str(),"CREATE"));
     if (!output || output->IsZombie()) return;
@@ -99,7 +140,8 @@ void fit3alpha(const char* inputFile = "",
     if (!dump) { std::cerr << "Cannot create text dump\n"; return; }
     std::ofstream parameters(paramPath);
     if (!parameters) { std::cerr << "Cannot create calibration parameter file\n"; return; }
-    parameters << "# Energy_MeV = offset_MeV + slope_MeV_per_ADC * ADC\n"
+    parameters << "# Source run: " << runName << "; tree: " << inputTreeName << "; ADC branch: " << adcName << '\n'
+               << "# Energy_MeV = offset_MeV + slope_MeV_per_ADC * ADC\n"
                << "# status: 0 OK, 1 low statistics, 2 no triplet, 3 peak fit failed, 4 calibration failed\n"
                << "# Failed channels have nan coefficients.\n"
                << "module\tchannel\tstatus\toffset_MeV\tslope_MeV_per_ADC\n"
@@ -125,6 +167,10 @@ void fit3alpha(const char* inputFile = "",
          << "# Energies: Pu239=5.15659 Am241=5.48556 Cm244=5.80477 MeV\n"
          << "# Reference: https://nds.iaea.org/publications/indc/indc-nds-0502.pdf\n"
          << "module\tchannel\tisotope\tentries\tchannel_status\tpeak_fit_status\tmean_ADC\tmean_error_ADC\tFWHM_ADC\tFWHM_error_ADC\tresolution_adc_pct\tmean_MeV\tFWHM_MeV\tresolution_energy_pct\n";
+    if (auto* chain = dynamic_cast<TChain*>(tree)) {
+        TIter next(chain->GetListOfFiles());
+        while (auto* file = next()) dump << "# Input file: " << file->GetTitle() << '\n';
+    }
     dump << std::setprecision(10);
     const double nan = std::numeric_limits<double>::quiet_NaN();
     int module, channel, status, peakStatus[3];
@@ -142,15 +188,15 @@ void fit3alpha(const char* inputFile = "",
     results.Branch("resolution_adc_pct",resolution,"resolution_adc_pct[3]/D");
     results.Branch("slope",&slope,"slope/D"); results.Branch("offset",&offset,"offset/D");
     int successful = 0;
-    for (int index=0; index<96; ++index) {
-        module=index/32; channel=index%32; status=0; slope=offset=nan;
+    for (std::size_t index = 0; index < channels.size(); ++index) {
+        module = channels[index].first; channel = channels[index].second; status=0; slope=offset=nan;
         auto& histogram = *histograms[index]; entries=histogram.GetEntries();
         for(int peak=0;peak<3;++peak) {
             mean[peak]=meanError[peak]=sigma[peak]=fwhm[peak]=fwhmError[peak]=resolution[peak]=nan;
             peakStatus[peak]=-1;
         }
         histogram.GetXaxis()->SetRangeUser(searchMin,searchMax);
-        const bool lowRange = (module == 0 && channel < 16);
+        const bool lowRange = isOhmic(module, channel);
         TSpectrum spectrum(24);
         int count=0;
         if(entries<60) status=1;
@@ -252,7 +298,7 @@ void fit3alpha(const char* inputFile = "",
                           << '\t' << calibration.offset << '\t' << calibration.slope << '\n';
     }
     siliconParameters.close();
-    dump << "# Calibrated " << successful << "/96 channels\n";
+    dump << "# Calibrated " << successful << "/" << channels.size() << " channels\n";
     dump.close();
     parameters.close();
     output->Close();
@@ -260,6 +306,6 @@ void fit3alpha(const char* inputFile = "",
         std::cerr << "Failed to finish writing calibration results\n";
         return;
     }
-    std::cout << "Calibrated " << successful << "/96 channels\nROOT: " << outputPath
+    std::cout << "Calibrated " << successful << "/" << channels.size() << " channels\nROOT: " << outputPath
               << "\nLog: " << textPath << "\nParameters: " << paramPath << "\nSilicon parameters: " << siliconParamPath << '\n';
 }
