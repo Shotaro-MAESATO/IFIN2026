@@ -71,6 +71,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<int> ch_labr;
     // std::vector<double> ts_ns_labr;
     // std::vector<double> ts_corr_ns_labr;
+    // std::vector<double> dt_ns_labr; // Detector timestamp minus same-module reference [ns].
     // std::vector<UShort_t> adc_labr;
     // std::vector<double> energy_labr;
     // std::vector<bool> bgo_coin_labr;
@@ -214,6 +215,8 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("ts_ns_labr", &ts_ns_labr_ptr);
     // auto* ts_corr_ns_labr_ptr = &ts_corr_ns_labr;
     // bind("ts_corr_ns_labr", &ts_corr_ns_labr_ptr);
+    // auto* dt_ns_labr_ptr = &dt_ns_labr;
+    // bind("dt_ns_labr", &dt_ns_labr_ptr);
     // auto* adc_labr_ptr = &adc_labr;
     // bind("adc_labr", &adc_labr_ptr);
     // auto* energy_labr_ptr = &energy_labr;

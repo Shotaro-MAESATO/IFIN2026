@@ -76,6 +76,7 @@ struct ScintillatorAnalysis::State {
     int size = 0;
     std::vector<int> detector, segment, detector_channel, module, channel;
     std::vector<double> ts, ts_corr, energy;
+    std::vector<double> dt_ns; // Same hit indices as energy; NaN without a matching module reference.
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
     std::map<int, DetectorType> detector_types;
@@ -238,6 +239,7 @@ void ScintillatorAnalysis::add_branches(TTree& tree)
         || !tree.Branch(("ch" + suffix).c_str(), &state->detector_channel)
         || !tree.Branch(("ts_ns" + suffix).c_str(), &state->ts)
         || !tree.Branch(("ts_corr_ns" + suffix).c_str(), &state->ts_corr)
+        || (state->suffix == "labr" && !tree.Branch("dt_ns_labr", &state->dt_ns))
         || !tree.Branch(("adc" + suffix).c_str(), &state->adc)
         || !tree.Branch(("energy" + suffix).c_str(), &state->energy)
         || (state->save_bgo_coincidence && !tree.Branch("bgo_coin_labr", &state->bgo_coin))) {
@@ -255,6 +257,7 @@ void ScintillatorAnalysis::clear_event()
     state->channel.clear();
     state->ts.clear();
     state->ts_corr.clear();
+    state->dt_ns.clear();
     state->adc.clear();
     state->energy.clear();
     state->bgo_coin.clear();
@@ -279,6 +282,7 @@ void ScintillatorAnalysis::analyze(int segment, int detector_channel, int module
     state->channel.push_back(channel);
     state->ts.push_back(ts);
     state->ts_corr.push_back(ts_corr);
+    state->dt_ns.push_back(std::numeric_limits<double>::quiet_NaN());
     state->adc.push_back(adc);
     double energy = std::numeric_limits<double>::quiet_NaN();
     const auto calibration = state->calibrations.find(detector);
@@ -307,6 +311,7 @@ void ScintillatorAnalysis::fill_reference_timing(const ReferenceAnalysis& refere
 {
     for (size_t i = 0; i < state->detector.size(); ++i) {
         const double delta_ns = state->ts_corr[i] - reference.corrected_timestamp_ns(state->module[i]);
+        state->dt_ns[i] = delta_ns;
         if (std::isfinite(delta_ns))
             state->spectra.at(state->detector[i]).reference_timing->Fill(delta_ns);
     }
