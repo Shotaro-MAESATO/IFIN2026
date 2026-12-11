@@ -1,4 +1,3 @@
-#include "inc/silicon_reconstruction.hpp"
 #include "inc/silicon_hists.hpp"
 #include "silicon_reconstruction.hpp"
 

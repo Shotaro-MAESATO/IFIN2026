@@ -1,6 +1,6 @@
 // .x macro/excitation_amax_cut.C("rootfile/event0184.root","cutg/amax_cuts_run0184.root")
 // Optional third argument: new output ROOT file. Otherwise only draw the spectrum.
-#include "../inc/carbon12_analysis.hpp"
+#include "../carbon12_analysis.hpp"
 
 #include <TCanvas.h>
 #include <TCutG.h>

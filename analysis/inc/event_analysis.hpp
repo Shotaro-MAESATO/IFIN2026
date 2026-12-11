@@ -1,7 +1,7 @@
 #pragma once
 
-#include "beam_monitor.hpp"
-#include "carbon12_analysis.hpp"
+#include "../beam_monitor.hpp"
+#include "../carbon12_analysis.hpp"
 #include "histogram_directory.hpp"
 
 #include <THttpServer.h>

@@ -3,7 +3,7 @@
 
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
-#include "inc/silicon_reconstruction.hpp"
+#include "silicon_reconstruction.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/TWaveformAnalysis.hpp"
 #include "inc/event_builder.hpp"

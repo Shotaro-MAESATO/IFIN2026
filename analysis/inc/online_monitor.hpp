@@ -1,4 +1,4 @@
-#include "beam_monitor.hpp"
+#include "../beam_monitor.hpp"
 #include "event_analysis.hpp"
 #pragma once
 
