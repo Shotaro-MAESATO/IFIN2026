@@ -2,6 +2,8 @@
 
 #include "../beam_monitor.hpp"
 #include <TH1D.h>
+#include <TTree.h>
+#include <stdexcept>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -23,6 +25,9 @@ class BeamMonitor {
     double discarded_pulses = 0;
     double reset_pulses = 0;
     double analysis_pulses = 0;
+    // Run-cumulative values at the analyzed event time, independent of histogram resets.
+    ULong64_t beam_pulse_count = 0;
+    Double_t beam_particle_count = 0;
 
 public:
     BeamMonitor()
@@ -35,6 +40,14 @@ public:
         rate.SetMarkerColor(kBlue + 1);
         rate.SetLineColor(kBlue + 1);
         rate.SetMinimum(0);
+    }
+
+    void add_branches(TTree& tree)
+    {
+        if (!tree.Branch("beam_pulse_count", &beam_pulse_count, "beam_pulse_count/l")
+            || !tree.Branch("beam_particle_count", &beam_particle_count, "beam_particle_count/D")) {
+            throw std::runtime_error("Cannot create beam monitor branches");
+        }
     }
 
     void observe(double time_ns, bool pulse)
@@ -85,6 +98,10 @@ public:
             analysis_time_ns = time_ns;
             analysis_pulses = discarded_pulses
                 + (std::upper_bound(pulse_times.begin(), pulse_times.end(), time_ns) - pulse_times.begin());
+            beam_pulse_count = static_cast<ULong64_t>(analysis_pulses);
+            constexpr double elementary_charge_c = 1.602176634e-19;
+            beam_particle_count = beam_pulse_count * charge * 1.e-9
+                / (beam_config::beam_charge_state * elementary_charge_c);
         }
     }
 

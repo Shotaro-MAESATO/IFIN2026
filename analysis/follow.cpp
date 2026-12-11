@@ -240,6 +240,7 @@ public:
         output_tree = &tree;
         if (build && !tree.Branch("trigger_index", &trigger_index, "trigger_index/I"))
             throw std::runtime_error("Cannot create trigger index branch");
+        beam.add_branches(tree);
         silicon.add_branches(tree, verbose, save_waveforms);
         labr.add_branches(tree);
         bgo.add_branches(tree);
