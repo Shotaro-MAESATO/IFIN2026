@@ -27,6 +27,7 @@ struct ReconstructedParticle {
     double radius_mm = missing_value;
     double phi_rad = missing_value;
     double theta_deg = missing_value;
+    double phi_deg = missing_value; // Target-centered azimuth, [0, 360), +x toward +y.
     double excitation_mev = missing_value;
     double ts_corr_ns = missing_value; // Leading Junction strip.
     double timing_ns = missing_value;  // CFD relative to that waveform.

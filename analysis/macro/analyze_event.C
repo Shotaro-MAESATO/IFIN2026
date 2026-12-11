@@ -49,6 +49,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<double> junction_energy_mev_si;
     // std::vector<double> ohmic_energy_mev_si;
     // std::vector<double> theta_deg_si;
+    // std::vector<double> phi_deg_si; // Target-centered azimuth in degrees.
     // std::vector<double> excitation_mev_si;
     // std::vector<bool> alpha_gate_si;
     // std::vector<bool> kinema_gate_gs_si;
@@ -152,6 +153,8 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // bind("ohmic_energy_mev_si", &ohmic_energy_mev_si_ptr);
     // auto* theta_deg_si_ptr = &theta_deg_si;
     // bind("theta_deg_si", &theta_deg_si_ptr);
+    // auto* phi_deg_si_ptr = &phi_deg_si;
+    // bind("phi_deg_si", &phi_deg_si_ptr);
     // auto* excitation_mev_si_ptr = &excitation_mev_si;
     // bind("excitation_mev_si", &excitation_mev_si_ptr);
     // auto* alpha_gate_si_ptr = &alpha_gate_si;

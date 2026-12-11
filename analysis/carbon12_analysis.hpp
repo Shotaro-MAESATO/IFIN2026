@@ -245,6 +245,11 @@ public:
         particle.kinema_gates.assign(curves.size(), false);
         const double transverse = reaction_radius_mm(particle.radius_mm, particle.phi_rad);
         particle.theta_deg = angle_deg(transverse);
+        const double x_mm = carbon12::detector_x_mm + particle.radius_mm * std::cos(particle.phi_rad);
+        const double y_mm = carbon12::detector_y_mm + particle.radius_mm * std::sin(particle.phi_rad);
+        // Use the same target-centered coordinates as theta; azimuth is [0, 360) degrees.
+        particle.phi_deg = std::atan2(y_mm, x_mm) * 180.0 / std::acos(-1.0);
+        if (particle.phi_deg < 0.0) particle.phi_deg += 360.0;
         particle.excitation_mev = excitation_energy(transverse, particle.energy_mev);
         if (!std::isfinite(particle.excitation_mev)) return;
 

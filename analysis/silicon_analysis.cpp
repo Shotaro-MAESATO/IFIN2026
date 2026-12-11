@@ -225,7 +225,7 @@ struct SiliconOutput {
     std::array<std::vector<bool>, carbon12::kinematic_gates.size()> kinema_gate;
     bool event_alpha_gate = false;
     std::vector<bool> event_kinema_gate;
-    std::vector<double> junction_energy, ohmic_energy, theta_deg, excitation;
+    std::vector<double> junction_energy, ohmic_energy, theta_deg, phi_deg, excitation;
     std::vector<ReconstructedParticle> particles;
     int reco_status = -1;
     std::vector<int> junction_index, neighbor_index, ohmic_index;
@@ -251,6 +251,7 @@ struct SiliconOutput {
         junction_energy.clear();
         ohmic_energy.clear();
         theta_deg.clear();
+        phi_deg.clear();
         excitation.clear();
         particles.clear();
         reco_status = -1;
@@ -446,6 +447,7 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
             || !tree.Branch("junction_energy_mev_si", &output.junction_energy)
             || !tree.Branch("ohmic_energy_mev_si", &output.ohmic_energy)
             || !tree.Branch("theta_deg_si", &output.theta_deg)
+            || !tree.Branch("phi_deg_si", &output.phi_deg)
             || !tree.Branch("excitation_mev_si", &output.excitation)
             || !tree.Branch("junction_index_si", &output.junction_index)
             || !tree.Branch("junction_neighbor_index_si", &output.neighbor_index)
@@ -714,6 +716,7 @@ void ana::SiliconAnalysis::store_particle_analysis(const std::vector<Reconstruct
     output.junction_energy.clear();
     output.ohmic_energy.clear();
     output.theta_deg.clear();
+    output.phi_deg.clear();
     output.excitation.clear();
     output.event_alpha_gate = false;
     output.event_kinema_gate.assign(carbon12::kinematic_gates.size(), false);
@@ -729,6 +732,7 @@ void ana::SiliconAnalysis::store_particle_analysis(const std::vector<Reconstruct
         output.junction_energy.push_back(particle.junction_energy_mev);
         output.ohmic_energy.push_back(particle.ohmic_energy_mev);
         output.theta_deg.push_back(particle.theta_deg);
+        output.phi_deg.push_back(particle.phi_deg);
         output.excitation.push_back(particle.excitation_mev);
         output.event_alpha_gate = output.event_alpha_gate || particle.alpha_gate;
     }
