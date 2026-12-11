@@ -1,0 +1,50 @@
+Alpha identification in the compiled analyzer
+===========================================
+
+make analyzer
+./ana.sh 0184 -b
+
+ROOT online:
+.x online.C(184,true,5955)
+.x online.C("follow",true,5955)
+
+Select alpha_cut_file in carbon12_analysis.hpp before building.
+
+Cut objects use cut_seg1_ch0 through cut_seg4_ch15.
+Coordinates match make_amax_cuts.C: X=energy_hard [MeV], Y=amax (soft).
+For shared Junction hits, identify using the strip with the larger deposit.
+Missing polygons or invalid soft Amax reject the particle.
+An empty cut filename gives no alpha acceptance.
+alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
+
+kinema includes all reconstructed Junction particles.
+kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
+kinema_with_waveform additionally requires a waveform.
+analysis/12C_Ex/h_12C_Ex_alpha_kinema additionally requires any
+theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
+beam/h_12C_444_per_beam_pulse displays the integral of
+h_12C_Ex_alpha_kinema over 4.44 +/- 0.4 MeV divided by cumulative beam pulses.
+The title shows the latest ratio and numerator/denominator.
+One-second elapsed-time bins show the cumulative ratio with sqrt(N)/beam_pulses error.
+Beam pulses are counted up to the analyzed event time, even with input read-ahead. A zero denominator is marked unavailable.
+This is a yield per integrator pulse, not a percent of incident particles.
+The excitation interval is configured in carbon12_analysis.hpp.
+
+analysis/gamma_with_alpha_kinema_gate/sum contains summed gamma energy and hit-minus-ref
+timing for events with at least one alpha-plus-kinematics accepted particle.
+Each ROSPHERE hit is filled once per event. Timing uses the same module's
+corrected reference timestamp, including the reference advance correction.
+Missing references skip timing only. No gamma-energy gate is applied.
+
+Directory layout:
+beam: beam monitors and 4.44 MeV counts versus beam pulses.
+analysis/kinematics: ordinary and alpha-gated kinematics.
+analysis/12C_Ex: excitation spectra.
+analysis/gamma_with_alpha_kinema_gate/<state>/<group>: channel gamma spectra.
+analysis/gamma_with_alpha_kinema_gate/sum: summed gamma spectrum and ref timing.
+
+Each state directory also contains its detector-summed gamma spectrum and ref timing.
+
+Elapsed-time histograms use one-second bins and display the latest 100 seconds
+(initially 0-100 s). Beam current uses the same blue markers and error bars.
+The integrated beam histogram has been removed.

@@ -1,0 +1,18 @@
+# Mod Ch detector_type detector_seg detector_ch
+# -1 -1 -1 indicates an unconfigured channel.
+4 0 2 2 1 # non (C1)
+4 1 2 2 2
+4 2 2 2 3
+4 3 2 2 4
+4 4 2 2 5
+4 5 2 3 1
+4 6 2 3 2
+4 7 2 3 3
+4 8 2 3 4
+4 9 2 3 5
+4 10 2 4 1
+4 11 2 4 2
+4 12 2 4 3
+4 13 2 4 4
+4 14 2 4 5
+4 15 3 4 15

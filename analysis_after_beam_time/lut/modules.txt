@@ -1,0 +1,9 @@
+# Paths are relative to this file.
+# Mod relative_path
+0 modules/vx2730_00.txt
+1 modules/vx2730_01.txt
+2 modules/vx2730_02.txt
+3 modules/v1725s_00.txt
+4 modules/v1725s_01.txt
+5 modules/v1730sb_00.txt
+6 modules/v1730sb_01.txt

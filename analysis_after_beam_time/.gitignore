@@ -1,0 +1,10 @@
+build/
+analyzer
+data/
+rootfile/
+ANALYZER_GUIDE.md
+*.pcm
+*_C.so
+*_C.d
+calib/*/log/
+tool/run*_cfd_scan.tsv
