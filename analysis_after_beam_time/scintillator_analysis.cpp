@@ -36,6 +36,17 @@ constexpr int timing_bins = 2000;
 constexpr double timing_min_ns = -1000.0;
 constexpr double timing_max_ns = 1000.0;
 
+struct EnergyCalibration {
+    double offset;
+    double slope;
+    double quadratic;
+
+    double energy_mev(double adc) const
+    {
+        return offset + adc * (slope + adc * quadratic);
+    }
+};
+
 struct Spectra {
     using StateSpectra = std::array<std::unique_ptr<TH1I>, ana::carbon12::kinematic_gates.size()>;
     StateSpectra gated_energy;
@@ -80,7 +91,7 @@ struct ScintillatorAnalysis::State {
     std::vector<UShort_t> adc;
     std::map<int, Spectra> spectra;
     std::map<int, DetectorType> detector_types;
-    std::map<int, std::pair<double, double>> calibrations;
+    std::map<int, EnergyCalibration> calibrations;
     std::vector<bool> bgo_coin;
     bool save_bgo_coincidence = false;
     Spectra::StateSpectra state_energy, state_timing;
@@ -147,28 +158,56 @@ ScintillatorAnalysis::ScintillatorAnalysis(std::string directory, std::string su
             throw std::runtime_error("Cannot open calibration table: " + calibration_path);
         }
         std::set<int> seen;
+        bool quadratic_table = false;
         std::string line;
         while (std::getline(input, line)) {
             line = line.substr(0, line.find('#'));
             std::istringstream row(line);
             row >> std::ws;
-            if (row.eof() || line.find("id\tseg\tch\tstatus") == 0) continue;
-            int id, segment, channel, status;
-            std::string offset_text, slope_text, extra;
-            if (!(row >> id >> segment >> channel >> status >> offset_text >> slope_text)
-                || (row >> extra) || segment < 0 || segment >= 5 || channel < 1 || channel > 5
-                || id != segment * 5 + channel - 1 || !detector_ids.count(id)
-                || status < 0 || status > 2 || !seen.insert(id).second) {
-                throw std::runtime_error("Invalid calibration row: " + line);
+            if (row.eof()) continue;
+            if (line == "id\tname\tscheme\ta_MeV\tb_MeV_per_ADC\tc_MeV_per_ADC2") {
+                quadratic_table = true;
+                continue;
             }
-            if (status != 0) continue;
-            double offset, slope;
-            std::istringstream coefficients(offset_text + " " + slope_text);
-            if (!(coefficients >> offset >> slope) || (coefficients >> extra)
-                || !std::isfinite(offset) || !std::isfinite(slope) || slope <= 0) {
+            if (line.find("id\tseg\tch\tstatus") == 0) continue;
+
+            int id;
+            if (!(row >> id) || id < 0 || id >= 25 || !detector_ids.count(id)
+                || !seen.insert(id).second) {
+                throw std::runtime_error("Invalid calibration detector: " + line);
+            }
+            bool usable;
+            if (quadratic_table) {
+                std::string name;
+                int anchor_count;
+                const auto expected = std::string(group_names[id / 5]) + std::to_string(id % 5 + 1);
+                if (!(row >> name >> anchor_count) || name != expected
+                    || (anchor_count != 0 && anchor_count != 4 && anchor_count != 5)) {
+                    throw std::runtime_error("Invalid quadratic calibration row: " + line);
+                }
+                usable = anchor_count != 0;
+            } else {
+                int segment, channel, status;
+                if (!(row >> segment >> channel >> status) || segment != id / 5
+                    || channel != id % 5 + 1 || status < 0 || status > 2) {
+                    throw std::runtime_error("Invalid linear calibration row: " + line);
+                }
+                usable = status == 0;
+            }
+            std::string offset, slope, quadratic = "0", extra;
+            if (!(row >> offset >> slope) || (quadratic_table && !(row >> quadratic)) || row >> extra) {
+                throw std::runtime_error("Invalid calibration columns: " + line);
+            }
+            if (!usable) continue;
+            EnergyCalibration calibration{};
+            std::istringstream values(offset + " " + slope + " " + quadratic);
+            if (!(values >> calibration.offset >> calibration.slope >> calibration.quadratic)
+                || values >> extra || !std::isfinite(calibration.offset)
+                || !std::isfinite(calibration.slope) || calibration.slope <= 0.0
+                || !std::isfinite(calibration.quadratic)) {
                 throw std::runtime_error("Invalid calibration coefficients: " + line);
             }
-            state->calibrations.emplace(id, std::make_pair(offset, slope));
+            state->calibrations.emplace(id, calibration);
         }
         if (input.bad() || state->calibrations.empty()) {
             throw std::runtime_error("No usable calibration values: " + calibration_path);
@@ -287,8 +326,7 @@ void ScintillatorAnalysis::analyze(int segment, int detector_channel, int module
     double energy = std::numeric_limits<double>::quiet_NaN();
     const auto calibration = state->calibrations.find(detector);
     if (calibration != state->calibrations.end()) {
-        const auto& [offset, slope] = calibration->second;
-        energy = offset + slope * adc;
+        energy = calibration->second.energy_mev(adc);
         spectrum->second.energy->Fill(energy);
     }
     state->energy.push_back(energy);

@@ -16,12 +16,14 @@ inline constexpr double yield_excitation_half_width_mev = 0.4;
 // Geometry and masses follow univ/work/simulation/alpha_12C_scatt_gamma_decay_with_detector.cpp.
 // Beam energy is at the reaction point. Measured energy is the full scattered-alpha kinetic energy.
 inline constexpr double beam_energy_mev = 25.0;
-// Silicon center relative to the reaction point. Upstream view: +x right, +y up.
+// Right-handed silicon center relative to the reaction point: upstream view +X left, +Y up.
 // Positive z is downstream; the silicon plane is perpendicular to the beam.
-// Provisional offset fitted to the 4.44 MeV peak in run0116, split 0000.
-inline constexpr double detector_x_mm = 1.33;
-inline constexpr double detector_y_mm = -1.63;
-inline constexpr double detector_z_mm = 40.0;
+// Provisional geometry fitted to the 4.44 MeV peak in event0178 with current calibration.
+// At fixed z = 40.4 mm, X/Y minimize strip peak-energy residuals.
+// Scan results: rootfile/event0178_center_z_scan.txt (legacy upstream-display X, opposite sign).
+inline constexpr double detector_x_mm = -0.956664;
+inline constexpr double detector_y_mm = -1.19793;
+inline constexpr double detector_z_mm = 40.4;
 inline constexpr double alpha_mass_mev = 3727.379;
 inline constexpr double carbon_mass_mev = 11174.862;
 

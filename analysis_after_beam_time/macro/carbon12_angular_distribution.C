@@ -121,7 +121,7 @@ double live_azimuth_fraction(double theta_lab)
         const double radius = std::hypot(x, y);
         if (radius < ana::detail::inner_radius || radius >= ana::detail::outer_radius) continue;
         const int junction = static_cast<int>((radius - ana::detail::inner_radius) / pitch);
-        double phi = std::atan2(y, x) - pi / 2; // Channel 0 starts at 12 o'clock, CCW.
+        double phi = std::atan2(y, -x) - pi / 2; // Channel lookup uses the upstream display.
         if (phi < 0) phi += 2 * pi;
         const int ohmic = std::min(15, static_cast<int>(phi * 16 / (2 * pi)));
         const int segment = ohmic / 4 + 1;

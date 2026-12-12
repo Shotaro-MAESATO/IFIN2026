@@ -11,7 +11,7 @@ COMMON := $(BUILD)/follow.o $(BUILD)/analyzer.o $(BUILD)/event_builder.o $(BUILD
 .PHONY: all clean
 all: analyzer
 
-analyzer: $(BUILD)/main.o $(COMMON) | event_vectors_rdict.pcm
+analyzer: $(BUILD)/main.o $(BUILD)/analyzer_startup.o $(COMMON) | event_vectors_rdict.pcm
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(BUILD)/%.o: %.cpp | $(BUILD)

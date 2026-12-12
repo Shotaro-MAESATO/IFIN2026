@@ -62,7 +62,7 @@ void carbon12_strip_angular_distribution(const char* input_file="rootfile/event0
             const int ohmic=std::min(15,static_cast<int>(phi*16/(2*pi)));
             const int segment=ohmic/4+1;
             if(carbon12_angles::is_dead(segment,channel) || carbon12_angles::is_dead(5,ohmic))continue;
-            const double rho=std::hypot(x+ana::carbon12::detector_x_mm,y+ana::carbon12::detector_y_mm);
+            const double rho=std::hypot(-x+ana::carbon12::detector_x_mm,y+ana::carbon12::detector_y_mm);
             const double theta=std::atan2(rho,z)*180/pi;
             if(theta<low || theta>high)continue;
             const double omega=z*cell_mm*cell_mm/std::pow(rho*rho+z*z,1.5);
@@ -87,7 +87,7 @@ void carbon12_strip_angular_distribution(const char* input_file="rootfile/event0
     if(input.IsZombie() || !tree)throw std::runtime_error("Missing input tree");
     std::vector<double>* theta=nullptr;
     std::vector<bool> *gs=nullptr,*excited=nullptr;
-    std::vector<int> *segment=nullptr,*channel=nullptr,*junction=nullptr,*neighbor=nullptr,*ohmic=nullptr;
+    std::vector<int> *segment=nullptr,*channel=nullptr,*junction=nullptr,*neighbor=nullptr,*ohmic=nullptr,*ohmic_neighbor=nullptr;
     tree->SetBranchStatus("*",false);
     for(auto name:{"theta_deg_si","kinema_gate_gs_si","kinema_gate_4p44_si","seg_si","ch_si",
                    "junction_index_si","junction_neighbor_index_si","ohmic_index_si"}) {
@@ -102,6 +102,10 @@ void carbon12_strip_angular_distribution(const char* input_file="rootfile/event0
     tree->SetBranchAddress("junction_index_si",&junction);
     tree->SetBranchAddress("junction_neighbor_index_si",&neighbor);
     tree->SetBranchAddress("ohmic_index_si",&ohmic);
+    if(tree->GetBranch("ohmic_neighbor_index_si")) {
+        tree->SetBranchStatus("ohmic_neighbor_index_si",true);
+        tree->SetBranchAddress("ohmic_neighbor_index_si",&ohmic_neighbor);
+    }
     double total[2]{};
     const Long64_t event_count=tree->GetEntries();
     for(Long64_t event=0;event<event_count;++event) {
@@ -118,7 +122,7 @@ void carbon12_strip_angular_distribution(const char* input_file="rootfile/event0
             auto dead=[&](int hit) {
                 return hit>=0 && carbon12_angles::is_dead(segment->at(hit),channel->at(hit));
             };
-            if(dead(j) || dead(n) || dead(o))continue;
+            if(dead(j) || dead(n) || dead(o) || (ohmic_neighbor && dead(ohmic_neighbor->at(particle))))continue;
             const bool accepted[2]={gs->at(particle),excited->at(particle)};
             for(int state=0;state<2;++state) {
                 if(!accepted[state])continue;

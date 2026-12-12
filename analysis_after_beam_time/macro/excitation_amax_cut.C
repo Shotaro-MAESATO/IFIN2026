@@ -14,6 +14,7 @@ void excitation_amax_cut(const char* event_file, const char* cut_file, const cha
 {
     TDirectory::TContext restore;
     TFile input(event_file);
+    const bool input_right_handed = ana::silicon_coordinates::file_is_right_handed(input);
     TFile polygons(cut_file);
     auto* tree = input.Get<TTree>("tree");
     if (!tree || polygons.IsZombie()) {
@@ -64,7 +65,7 @@ void excitation_amax_cut(const char* event_file, const char* cut_file, const cha
             // The polygon was drawn using single-strip energy, including for shared hits.
             if (!std::isfinite(amax->at(leading)) || !std::isfinite(energy->at(leading)) ||
                 !cuts[seg-1][ch]->IsInside(energy->at(leading), amax->at(leading))) continue;
-            const double transverse = ana::Carbon12Analysis::reaction_radius_mm(radius->at(p), phi->at(p));
+            const double transverse = ana::Carbon12Analysis::reaction_radius_mm(radius->at(p), ana::silicon_coordinates::stored_phi_rad(phi->at(p), input_right_handed));
             const double ex = ana::Carbon12Analysis::excitation_energy(transverse, kinetic);
             if (std::isfinite(ex)) spectrum.Fill(ex);
         }

@@ -29,9 +29,9 @@ struct ReconstructedParticle {
     double ohmic_energy_mev = missing_value;
     double leading_energy_mev = missing_value; // Single-strip energy for the channel's TCutG.
     double radius_mm = missing_value;
-    double phi_rad = missing_value;
+    double phi_rad = missing_value; // Detector-centered, right-handed azimuth in [0, 2*pi).
     double theta_deg = missing_value;
-    double phi_deg = missing_value; // Target-centered azimuth, [0, 360), +x toward +y.
+    double phi_deg = missing_value; // Target-centered RH azimuth, [0, 360); +X left toward +Y up.
     double excitation_mev = missing_value;
     double ts_corr_ns = missing_value; // Leading Junction strip.
     double timing_ns = missing_value;  // CFD relative to that waveform.

@@ -33,6 +33,7 @@ void carbon12_phi_distribution(const char* input_file = "rootfile/event0178.root
     bind("junction_index_si", &junction);
     bind("junction_neighbor_index_si", &neighbor);
     bind("theta_deg_si", &theta);
+    const bool input_right_handed = ana::silicon_coordinates::file_is_right_handed(input);
     const bool has_phi = tree->GetBranch("phi_deg_si");
     if (has_phi) {
         bind("phi_deg_si", &stored_phi);
@@ -60,7 +61,7 @@ void carbon12_phi_distribution(const char* input_file = "rootfile/event0178.root
             if (angle < 0) angle += 2 * pi;
             const int o = std::min(15, static_cast<int>(angle * 16 / (2 * pi)));
             if (carbon12_angles::is_dead(o / 4 + 1, ch) || carbon12_angles::is_dead(5, o)) continue;
-            const double rho = std::hypot(x + ana::carbon12::detector_x_mm, y + ana::carbon12::detector_y_mm);
+            const double rho = std::hypot(-x + ana::carbon12::detector_x_mm, y + ana::carbon12::detector_y_mm);
             const double theta_deg = std::atan2(rho, z) * 180 / pi;
             if (theta_deg < 30 || theta_deg > 50) continue;
             omega[o] += z * cell_mm * cell_mm / std::pow(rho * rho + z * z, 1.5);
@@ -77,10 +78,12 @@ void carbon12_phi_distribution(const char* input_file = "rootfile/event0178.root
             if (dead(junction->at(particle)) || dead(neighbor->at(particle)) || dead(ohmic->at(particle))) continue;
             double phi = 0;
             if (has_phi) {
-                phi = stored_phi->at(particle);
+                const double angle = stored_phi->at(particle) / rad_to_deg;
+                phi = ana::silicon_coordinates::stored_phi_rad(angle, input_right_handed) * rad_to_deg;
             } else {
-                const double x = ana::carbon12::detector_x_mm + radius->at(particle) * std::cos(detector_phi->at(particle));
-                const double y = ana::carbon12::detector_y_mm + radius->at(particle) * std::sin(detector_phi->at(particle));
+                const double angle = ana::silicon_coordinates::stored_phi_rad(detector_phi->at(particle), input_right_handed);
+                const double x = ana::carbon12::detector_x_mm + radius->at(particle) * std::cos(angle);
+                const double y = ana::carbon12::detector_y_mm + radius->at(particle) * std::sin(angle);
                 phi = std::atan2(y, x) * rad_to_deg;
                 if (phi < 0) phi += 360;
             }

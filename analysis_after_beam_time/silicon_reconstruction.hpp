@@ -14,8 +14,21 @@ inline constexpr Gate shared_junction_energy_mev{-0.12, 0.12};
 // Half-width around sum(E_J) = sum(E_O), in MeV. Initial values for Ohmic sharing.
 inline constexpr double j1_o2_half_width_mev = 0.12;
 inline constexpr double j2_o2_half_width_mev = 0.12;
-inline constexpr Gate timestamp_ns{-13., 10.};
-inline constexpr Gate cfd_time_ns{-13., 9.};
+// Common Junction-minus-Ohmic window, including timestamp-only pairs.
+inline constexpr Gate timestamp_ns{-8., 8.};
+inline constexpr Gate cfd_time_ns{-8., 8.};
+
+// Optional legacy channel/energy scheme, selected only when the pattern scheme is disabled.
+inline constexpr bool use_fitted_single_pair_gate = true;
+// Active production scheme: one Gaussian gate per segment and observed J/O counts.
+inline constexpr bool use_segment_pattern_gate = true;
+inline constexpr double energy_sigma_multiplier = 4.0;
+inline constexpr const char* segment_pattern_energy_model_file =
+    "calib/silicon/param/run0307/junction_ohmic_segment_pattern.tsv";
+inline constexpr double single_pair_sigma_multiplier = energy_sigma_multiplier;
+inline constexpr Gate fitted_single_pair_cfd_time_ns = cfd_time_ns;
+inline constexpr const char* single_pair_energy_model_file =
+    "calib/silicon/param/run0307/junction_ohmic_energy_gate_current.tsv";
 
 // Largest corrected timestamp separation of the 3279 adjacent J2-O1 pairs in run0079.
 inline constexpr double junction_neighbor_time_ns = 32.0;
@@ -24,6 +37,8 @@ inline constexpr double junction_neighbor_time_ns = 32.0;
 inline constexpr unsigned max_strips = 16;
 inline constexpr unsigned max_search_steps = 4096;
 // Maximum resolved particles per Junction segment. A shared cluster has at most two strips.
+// False treats every observed strip as a separate particle candidate, regardless of adjacency.
+inline constexpr bool allow_charge_sharing = false;
 inline constexpr unsigned max_particles_per_segment = 3;
 inline constexpr unsigned max_candidates_per_segment = 4096;
 inline constexpr double merged_energy_half_width_mev = 0.12;
@@ -37,6 +52,8 @@ inline constexpr double merged_energy_half_width_mev = 0.12;
 #include <TProfile.h>
 #include <array>
 #include <vector>
+#include <functional>
+#include <string>
 
 namespace ana::si_reco {
 
@@ -50,7 +67,7 @@ struct Strip {
 
 struct Particle {
     int junction, neighbor, ohmic; // Indices into the event's Strip vector; -1 means no neighbor.
-    double energy_mev, radius_mm, phi_rad;
+    double energy_mev, radius_mm, phi_rad; // phi_rad uses the right-handed detector frame.
     int ohmic_neighbor = -1;
     bool junction_merged = false; // Multiple particles contribute to this Junction cluster.
     bool ohmic_merged = false; // Multiple particles contribute to this Ohmic cluster.
@@ -65,9 +82,28 @@ struct Result {
     std::array<Status, 4> segment_status{}; // Segments 1-4; empty segments remain Unmatched.
 };
 
+// Optional policies permit controlled comparisons using the same reconstruction algorithm.
+// An empty energy predicate preserves the fixed single-strip energy gate.
+struct ReconstructionOptions {
+    // One CFD window is used for all candidate topologies.
+    Gate pair_cfd_time_ns = cfd_time_ns;
+    // Arguments: segment (1-4), observed J count, observed O count, sum(E_J)-sum(E_O) [MeV].
+    std::function<bool(int, int, int, double)> pattern_energy_match;
+    std::function<bool(int, int, int, double)> sector_energy_match;
+    std::function<bool(const Strip&, const Strip&)> single_pair_energy_match;
+    // Null second-strip pointers denote an unshared face; merged-particle candidates are excluded.
+    std::function<bool(const Strip&, const Strip*, const Strip&, const Strip*)> shared_pair_energy_match;
+    // Index vectors refer to input strips for hypotheses with multiple particles on one face.
+    std::function<bool(const std::vector<Strip>&, const std::vector<int>&, const std::vector<int>&)> merged_pair_energy_match;
+};
+
+// Validate the model against the actual ADC-to-energy calibration before using it.
+ReconstructionOptions configured_options(const std::string& calibration_path,
+                                          bool use_pattern_model = use_segment_pattern_gate);
+
 class Reconstruction {
 public:
-    Reconstruction();
+    explicit Reconstruction(ReconstructionOptions options = {});
     Result analyze(const std::vector<Strip>& strips);
 
     template<class Visitor>
@@ -79,6 +115,7 @@ public:
     }
 
 private:
+    ReconstructionOptions options_;
     std::array<TH1*, 12> histograms();
     TH2D energy_11, energy_21, energy_12, energy_22;
     TH2D junction_fraction, ohmic_fraction;

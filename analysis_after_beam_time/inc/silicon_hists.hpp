@@ -3,12 +3,49 @@
 
 #include <TH2Poly.h>
 #include <TMath.h>
+#include <TDirectory.h>
+#include <TNamed.h>
+#include <stdexcept>
+#include <string>
 
 #include <array>
 #include <cmath>
 #include <memory>
 
 namespace ana {
+
+namespace silicon_coordinates {
+
+// Upstream view: +X left, +Y up, +Z downstream is right-handed.
+// Histogram display coordinates retain +x to the right and +y upward.
+inline constexpr const char* frame_name = "right_handed_x_left_y_up_z_downstream";
+inline constexpr const char* frame_key = "silicon_coordinate_system";
+
+// Reflection in X converts between upstream-display and right-handed azimuths.
+inline double reflect_phi_rad(double phi_rad)
+{
+    const double two_pi = TMath::TwoPi();
+    double converted = std::fmod(TMath::Pi() - phi_rad, two_pi);
+    if (converted < 0.0) converted += two_pi;
+    return converted;
+}
+
+inline bool file_is_right_handed(TDirectory& directory)
+{
+    const auto* frame = directory.Get<TNamed>(frame_key);
+    // Older files use upstream-display X right, Y up, Z downstream.
+    if (!frame) return false;
+    if (std::string(frame->GetTitle()) != frame_name)
+        throw std::runtime_error("Unknown silicon coordinate system");
+    return true;
+}
+
+inline double stored_phi_rad(double phi_rad, bool right_handed)
+{
+    return right_handed ? phi_rad : reflect_phi_rad(phi_rad);
+}
+
+} // namespace silicon_coordinates
 
 namespace detail {
 
@@ -35,6 +72,9 @@ inline std::unique_ptr<TH2Poly> make_annular_hist(
     auto histogram = std::make_unique<TH2Poly>(name, title, -50, 50, -50, 50);
     histogram->SetDirectory(nullptr);
     histogram->SetOption("COLZ L");
+    // These display axes face downstream; x_view points right and equals -X.
+    histogram->GetXaxis()->SetTitle("x_{view} [mm]");
+    histogram->GetYaxis()->SetTitle("y_{view} [mm]");
     constexpr int arc_points = 361;
     const double radial_step = (outer_radius - inner_radius) / ring_count;
 

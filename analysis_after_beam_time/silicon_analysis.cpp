@@ -372,8 +372,11 @@ struct SiliconAnalysis::State {
 SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path, bool build_events)
     : state(std::make_unique<State>())
 {
-    if (build_events) state->reconstruction = std::make_unique<si_reco::Reconstruction>();
     state->calibrations = load_silicon_calibrations(calibration_path);
+    if (build_events) {
+        const auto options = si_reco::configured_options(calibration_path);
+        state->reconstruction = std::make_unique<si_reco::Reconstruction>(options);
+    }
     constexpr HistogramAxis channel_axis{channels_per_segment, -0.5, channels_per_segment - 0.5};
     for (int segment = 1; segment <= silicon_segment_count; ++segment) {
         const auto name = "si_seg" + std::to_string(segment);
@@ -597,7 +600,6 @@ void SiliconAnalysis::reconstruct_event()
         strips.push_back({output.segment[i], output.strip[i], output.energy[i],
                           output.ts_corr_ns[i], output.timing_ns[i]});
     }
-    if (strips.empty()) return;
     const auto result = state->reconstruction->analyze(strips);
     output.reco_status = static_cast<int>(result.status);
     output.segment_reco_status.clear();

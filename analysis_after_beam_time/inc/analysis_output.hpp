@@ -8,6 +8,7 @@
 #include <TNamed.h>
 #include "../analysis_config.hpp"
 #include "../carbon12_analysis.hpp"
+#include "../silicon_reconstruction.hpp"
 #include <cstdlib>
 #include <filesystem>
 
@@ -66,11 +67,36 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
 {
     make_directory(output, "analysis");
     const TNamed energy_definition("reconstructed_energy_definition", "Summed calibrated Junction energy [MeV]");
+    const TNamed coordinate_system(silicon_coordinates::frame_key, silicon_coordinates::frame_name);
+    const TParameter<double> detector_x("silicon_detector_x_mm", carbon12::detector_x_mm);
+    const TParameter<double> detector_y("silicon_detector_y_mm", carbon12::detector_y_mm);
+    const TParameter<double> detector_z("silicon_detector_z_mm", carbon12::detector_z_mm);
+    if (output.WriteTObject(&detector_x) <= 0 || output.WriteTObject(&detector_y) <= 0
+        || output.WriteTObject(&detector_z) <= 0) throw std::runtime_error("Cannot write silicon geometry");
     const TNamed alpha_cuts("alpha_cut_file", carbon12::alpha_cut_file.c_str());
     const TNamed silicon_calibration("silicon_calibration_file", analysis_config::silicon_calibration);
     const TNamed gamma_calibration("rosphere_calibration_file", analysis_config::rosphere_calibration);
-    for (const auto* setting : {&energy_definition, &alpha_cuts, &silicon_calibration, &gamma_calibration}) {
+    for (const auto* setting : {&energy_definition, &alpha_cuts, &silicon_calibration, &gamma_calibration, &coordinate_system}) {
         if (output.WriteTObject(setting) <= 0) throw std::runtime_error("Cannot write analysis metadata");
+    }
+    if (event_builder && (si_reco::use_segment_pattern_gate || si_reco::use_fitted_single_pair_gate)) {
+        const TNamed model("silicon_energy_gate_model", si_reco::use_segment_pattern_gate
+            ? si_reco::segment_pattern_energy_model_file : si_reco::single_pair_energy_model_file);
+        const TParameter<double> multiplier("silicon_energy_gate_nsigma", si_reco::energy_sigma_multiplier);
+        const TNamed scheme("silicon_energy_gate_scheme", si_reco::use_segment_pattern_gate
+            ? "segment_pattern_mean_nsigma" : "channel_energy_mean_nsigma");
+        const TParameter<int> sharing("silicon_allow_charge_sharing", si_reco::allow_charge_sharing);
+        const TNamed unmodeled("silicon_unfitted_pattern_policy",
+            "Reject unfitted candidate groups; a missing whole-sector gate adds no extra cut to valid subgroup assignments");
+        if (si_reco::use_segment_pattern_gate && output.WriteTObject(&unmodeled) <= 0)
+            throw std::runtime_error("Cannot write unfitted pattern policy");
+        if (output.WriteTObject(&scheme) <= 0 || output.WriteTObject(&sharing) <= 0)
+            throw std::runtime_error("Cannot write silicon reconstruction scheme");
+        const TParameter<double> time_low("silicon_pair_time_low_ns", si_reco::fitted_single_pair_cfd_time_ns.low);
+        const TParameter<double> time_high("silicon_pair_time_high_ns", si_reco::fitted_single_pair_cfd_time_ns.high);
+        if (output.WriteTObject(&model) <= 0 || output.WriteTObject(&multiplier) <= 0
+            || output.WriteTObject(&time_low) <= 0 || output.WriteTObject(&time_high) <= 0)
+            throw std::runtime_error("Cannot write silicon reconstruction gates");
     }
     auto& beam_directory = make_directory(output, "beam");
     beam.visit([&](TH1& hist) {

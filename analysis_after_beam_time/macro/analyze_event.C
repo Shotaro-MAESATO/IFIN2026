@@ -54,7 +54,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // std::vector<double> junction_energy_mev_si;
     // std::vector<double> ohmic_energy_mev_si;
     // std::vector<double> theta_deg_si;
-    // std::vector<double> phi_deg_si; // Target-centered azimuth in degrees.
+    // std::vector<double> phi_deg_si; // Target-centered RH azimuth in degrees; +X left, +Y up, +Z downstream.
     // std::vector<double> excitation_mev_si;
     // std::vector<bool> alpha_gate_si;
     // std::vector<bool> kinema_gate_gs_si;
@@ -64,7 +64,7 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // Bool_t event_alpha_gate_si = false;
     // std::vector<bool> event_kinema_gate_si;
     // std::vector<double> reco_radius_mm_si;
-    // std::vector<double> reco_phi_rad_si;
+    // std::vector<double> reco_phi_rad_si; // Detector-centered RH azimuth in radians.
 
     // LaBr.
     // Int_t event_size_labr = 0;
