@@ -198,23 +198,37 @@ public:
             return 0;
         }
 
-        // Resolve shorthand against the current directory on each use.
+        // A bare object name draws it. Explicit member calls keep their original arguments.
         const auto arrow = text.find("->");
-        if (arrow != std::string::npos) {
-            const auto identifier = text.substr(0, arrow);
-            const auto histograms = directory_entries(gDirectory, TH1::Class());
-            auto hit = histograms.find(identifier);
-            if (hit == histograms.end() && identifier.compare(0, 2, "h_") == 0) {
-                hit = histograms.find(identifier.substr(2));
-                if (hit != histograms.end() && histogram_alias(hit->first) != identifier)
-                    hit = histograms.end();
+        auto identifier = arrow == std::string::npos ? text : text.substr(0, arrow);
+        if (arrow == std::string::npos && !identifier.empty() && identifier.back() == ';') {
+            identifier.pop_back();
+        }
+        const auto last = identifier.find_last_not_of(" \t");
+        identifier.erase(last == std::string::npos ? 0 : last + 1);
+        auto objects = directory_entries(gDirectory, TH1::Class());
+        for (const auto& entry : directory_entries(gDirectory, TCanvas::Class())) {
+            objects.emplace(entry);
+        }
+        auto hit = objects.find(identifier);
+        if (hit == objects.end() && identifier.compare(0, 2, "h_") == 0) {
+            hit = objects.find(identifier.substr(2));
+            if (hit != objects.end() && histogram_alias(hit->first) != identifier) {
+                hit = objects.end();
             }
-            if (hit != histograms.end()) {
-                std::ostringstream expression;
-                expression << "gDirectory->Get<" << hit->second << ">("
-                           << std::quoted(hit->first) << ")" << text.substr(arrow);
-                return TRint::ProcessLine(expression.str().c_str(), sync, error);
-            }
+        }
+        const auto operation = arrow == std::string::npos ? "->Draw()" : text.substr(arrow);
+        if (hit != objects.end()) {
+            std::ostringstream expression;
+            expression << "gDirectory->Get<" << hit->second << ">("
+                       << std::quoted(hit->first) << ")" << operation;
+            return TRint::ProcessLine(expression.str().c_str(), sync, error);
+        }
+        if (auto* canvas = gROOT->GetListOfCanvases()->FindObject(identifier.c_str())) {
+            std::ostringstream expression;
+            expression << "static_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("
+                       << std::quoted(canvas->GetName()) << "))" << operation;
+            return TRint::ProcessLine(expression.str().c_str(), sync, error);
         }
         return TRint::ProcessLine(line, sync, error);
     }
@@ -263,6 +277,11 @@ public:
                 names.insert(histogram_alias(entry.first));
             for (const auto& entry : directory_entries(gDirectory, TTree::Class()))
                 names.insert(entry.first);
+
+            for (const auto& entry : directory_entries(gDirectory, TCanvas::Class()))
+                names.insert(entry.first);
+            TIter canvases(gROOT->GetListOfCanvases());
+            while (auto* canvas = canvases()) names.insert(canvas->GetName());
 
             // An exact local match is handled even when it needs no more characters.
             if (const auto result = complete_name(buffer, cursor, out, prefix, names))
