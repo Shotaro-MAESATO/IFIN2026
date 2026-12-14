@@ -269,6 +269,44 @@ public:
             return complete_name(buffer, cursor, out, *prefix, names).value_or(-1);
         }
 
+        // Complete methods for directory objects, including unloaded file keys.
+        static const std::regex member_call(R"(^\s*([^\s()<>;"]+)\s*->\s*([A-Za-z_][A-Za-z_0-9]*)?$)");
+        if (std::regex_match(input, match, member_call)) {
+            const std::string identifier = match[1];
+            const std::string prefix = match[2];
+            TClass* type = nullptr;
+            for (auto* base : {TH1::Class(), TTree::Class(), TCanvas::Class()}) {
+                const auto objects = directory_entries(gDirectory, base);
+                for (const auto& entry : objects) {
+                    if (entry.first == identifier
+                        || (base == TH1::Class() && histogram_alias(entry.first) == identifier)) {
+                        type = TClass::GetClass(entry.second.c_str());
+                        break;
+                    }
+                }
+                if (type) break;
+            }
+            if (!type) {
+                if (auto* canvas = gROOT->GetListOfCanvases()->FindObject(identifier.c_str())) {
+                    type = canvas->IsA();
+                }
+            }
+            if (type) {
+                TIter methods(type->GetListOfAllPublicMethods());
+                while (auto* method = methods()) {
+                    const std::string name = method->GetName();
+                    if (name.find_first_not_of(
+                            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+                        == std::string::npos) {
+                        names.insert(name + "(");
+                    }
+                }
+                if (const auto result = complete_name(buffer, cursor, out, prefix, names)) {
+                    return *result;
+                }
+            }
+        }
+
         static const std::regex first_word(R"(^\s*([^\s()<>;"]+)$)");
         if (input.size() == std::strlen(buffer) && std::regex_match(input, match, first_word)) {
             const std::string prefix = match[1];
@@ -282,6 +320,18 @@ public:
                 names.insert(entry.first);
             TIter canvases(gROOT->GetListOfCanvases());
             while (auto* canvas = canvases()) names.insert(canvas->GetName());
+
+            // A second Tab after completing an object name inserts its member-access arrow.
+            Names member_targets;
+            for (const auto& name : names) {
+                if (name != "ls" && name != "cd " && name != "count "
+                    && (prefix == name || prefix == name + "-")) {
+                    member_targets.insert(name + "->");
+                }
+            }
+            if (!member_targets.empty()) {
+                return complete_name(buffer, cursor, out, prefix, member_targets).value_or(-1);
+            }
 
             // An exact local match is handled even when it needs no more characters.
             if (const auto result = complete_name(buffer, cursor, out, prefix, names))
