@@ -207,8 +207,17 @@ public:
         }
         const auto last = identifier.find_last_not_of(" \t");
         identifier.erase(last == std::string::npos ? 0 : last + 1);
-        auto objects = directory_entries(gDirectory, TH1::Class());
-        for (const auto& entry : directory_entries(gDirectory, TCanvas::Class())) {
+        // Resolve paths relative to the current ROOT directory without changing it.
+        TDirectory* directory = gDirectory;
+        std::string path;
+        const auto slash = identifier.rfind('/');
+        if (slash != std::string::npos && identifier.find_first_of(" ()=;\"") == std::string::npos) {
+            path = identifier.substr(0, slash + 1);
+            directory = directory ? directory->GetDirectory(path.c_str()) : nullptr;
+            identifier.erase(0, slash + 1);
+        }
+        auto objects = directory_entries(directory, TH1::Class());
+        for (const auto& entry : directory_entries(directory, TCanvas::Class())) {
             objects.emplace(entry);
         }
         auto hit = objects.find(identifier);
@@ -220,11 +229,25 @@ public:
         }
         const auto operation = arrow == std::string::npos ? "->Draw()" : text.substr(arrow);
         if (hit != objects.end()) {
+            if (arrow == std::string::npos) {
+                auto* object = directory->Get(hit->first.c_str());
+                if (object) {
+                    object->Draw();
+                    if (gPad) {
+                        gPad->Modified();
+                        gPad->Update();
+                    }
+                    return 0;
+                }
+                std::cerr << "Cannot load " << identifier << '\n';
+                return 0;
+            }
             std::ostringstream expression;
             expression << "gDirectory->Get<" << hit->second << ">("
-                       << std::quoted(hit->first) << ")" << operation;
+                       << std::quoted(path + hit->first) << ")" << operation;
             return TRint::ProcessLine(expression.str().c_str(), sync, error);
         }
+        if (!path.empty()) return TRint::ProcessLine(line, sync, error);
         if (auto* canvas = gROOT->GetListOfCanvases()->FindObject(identifier.c_str())) {
             std::ostringstream expression;
             expression << "static_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("
