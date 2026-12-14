@@ -4,6 +4,7 @@
 #include <TBranch.h>
 #include <TClass.h>
 #include <TFile.h>
+#include <TGlobal.h>
 #include <TH1.h>
 #include <TKey.h>
 #include <TRint.h>
@@ -229,6 +230,23 @@ public:
             expression << "static_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("
                        << std::quoted(canvas->GetName()) << "))" << operation;
             return TRint::ProcessLine(expression.str().c_str(), sync, error);
+        }
+        // Interpreter variable names may differ from the histogram's ROOT object name.
+        if (arrow == std::string::npos
+            && std::regex_match(identifier, std::regex("[A-Za-z_][A-Za-z_0-9]*"))) {
+            if (auto* variable = gROOT->GetGlobal(identifier.c_str(), true)) {
+                std::string type_name = variable->GetFullTypeName();
+                const bool pointer = type_name.find('*') != std::string::npos;
+                type_name.erase(std::remove(type_name.begin(), type_name.end(), '*'), type_name.end());
+                type_name.erase(std::remove(type_name.begin(), type_name.end(), ' '), type_name.end());
+                auto* type = TClass::GetClass(type_name.c_str());
+                if (type && (type->InheritsFrom(TH1::Class()) || type->InheritsFrom(TCanvas::Class()))) {
+                    const auto expression = pointer
+                        ? "if (" + identifier + ") " + identifier + "->Draw();"
+                        : identifier + ".Draw();";
+                    return TRint::ProcessLine(expression.c_str(), sync, error);
+                }
+            }
         }
         return TRint::ProcessLine(line, sync, error);
     }
