@@ -39,6 +39,8 @@ inline const EventTriggerConfig event_trigger{
 
         // LaBr on any module, segment, or channel.
         // {{1, -1, -1}, -1},
+        // CeBr on any module, segment, or channel.
+        // {{5, -1, -1}, -1},
     },
 };
 
