@@ -31,8 +31,58 @@ namespace Fit3AlphaSettings {
     // Default peak-search interval for every module/channel, in ADC units.
     constexpr double searchMin = 250.;
     constexpr double searchMax = 4000.;
+    constexpr double minimumJointPeakSignificance = 3.;
+    constexpr double maximumSpacingMismatch = 0.25;
 }
 // ===========================================================
+
+namespace Fit3AlphaSettings {
+
+// Use the same three candidates as the independent fits. Keep the means ordered
+// and allow broader peaks while fitting one common constant background.
+inline bool fitJointTriplet(TH1D& histogram, const std::array<double,3>& seeds,
+                            double expectedGapRatio, TF1& model)
+{
+    const double gap = std::min(seeds[1] - seeds[0], seeds[2] - seeds[1]);
+    const double meanWindow = 0.36 * gap;
+    const double maxSigma = 0.58 * gap;
+    const double height = std::max(1., histogram.GetMaximum());
+    const auto* axis = histogram.GetXaxis();
+    model.SetRange(std::max(axis->GetBinLowEdge(axis->GetFirst()), seeds[0] - 0.8 * gap),
+                   std::min(axis->GetBinUpEdge(axis->GetLast()), seeds[2] + 0.8 * gap));
+    for (int peak = 0; peak < 3; ++peak) {
+        const int base = 3 * peak;
+        const double seed = seeds[peak];
+        model.SetParameter(base, histogram.GetBinContent(histogram.FindBin(seed)));
+        model.SetParLimits(base, 0., 10. * height);
+        model.SetParameter(base + 1, seed);
+        model.SetParLimits(base + 1, seed - meanWindow, seed + meanWindow);
+        model.SetParameter(base + 2, 0.2 * gap);
+        model.SetParLimits(base + 2, 0.6, maxSigma);
+    }
+    model.SetParameter(9, 0.1);
+    model.SetParLimits(9, 0., height);
+    auto result = histogram.Fit(&model, "QRSNL");
+    if (int(result) != 0 || !result.Get() || !result->IsValid() || result->CovMatrixStatus() != 3)
+        return false;
+
+    for (int peak = 0; peak < 3; ++peak) {
+        const int base = 3 * peak;
+        const double amplitudeError = model.GetParError(base);
+        const double center = model.GetParameter(base + 1);
+        const double width = model.GetParameter(base + 2);
+        if (!(amplitudeError > 0. && model.GetParameter(base) > minimumJointPeakSignificance * amplitudeError
+              && std::abs(center - seeds[peak]) < 0.99 * meanWindow
+              && model.GetParError(base + 1) > 0. && model.GetParError(base + 1) < meanWindow
+              && width > 0.606 && width < 0.99 * maxSigma))
+            return false;
+    }
+    const double gapRatio = (model.GetParameter(4) - model.GetParameter(1))
+                          / (model.GetParameter(7) - model.GetParameter(4));
+    return std::abs(gapRatio - expectedGapRatio) <= maximumSpacingMismatch;
+}
+
+} // namespace Fit3AlphaSettings
 
 // Dominant alpha-line energies, in MeV: IAEA INDC(NDS)-0502.
 // https://nds.iaea.org/publications/indc/indc-nds-0502.pdf
@@ -166,7 +216,7 @@ void fit3alpha(const char* inputFile = "",
          << "# peak_fit_status: 0 OK, -1 not attempted, 100 quality check failed, other ROOT fit status\n"
          << "# Energies: Pu239=5.15659 Am241=5.48556 Cm244=5.80477 MeV\n"
          << "# Reference: https://nds.iaea.org/publications/indc/indc-nds-0502.pdf\n"
-         << "module\tchannel\tisotope\tentries\tchannel_status\tpeak_fit_status\tmean_ADC\tmean_error_ADC\tFWHM_ADC\tFWHM_error_ADC\tresolution_adc_pct\tmean_MeV\tFWHM_MeV\tresolution_energy_pct\n";
+         << "module\tchannel\tisotope\tentries\tchannel_status\tpeak_fit_status\tmean_ADC\tmean_error_ADC\tFWHM_ADC\tFWHM_error_ADC\tresolution_adc_pct\tmean_MeV\tFWHM_MeV\tresolution_energy_pct\tfit_method\n";
     if (auto* chain = dynamic_cast<TChain*>(tree)) {
         TIter next(chain->GetListOfFiles());
         while (auto* file = next()) dump << "# Input file: " << file->GetTitle() << '\n';
@@ -187,9 +237,14 @@ void fit3alpha(const char* inputFile = "",
     results.Branch("fwhm_error",fwhmError,"fwhm_error[3]/D");
     results.Branch("resolution_adc_pct",resolution,"resolution_adc_pct[3]/D");
     results.Branch("slope",&slope,"slope/D"); results.Branch("offset",&offset,"offset/D");
+    // Method describes the peak fit used, independently of the final linear calibration.
+    int fitMethod;
+    results.Branch("fit_method", &fitMethod, "fit_method/I");
+    TNamed("fit_method_codes", "0 not attempted, 1 independent, 2 joint, 3 joint failed").Write();
     int successful = 0;
     for (std::size_t index = 0; index < channels.size(); ++index) {
         module = channels[index].first; channel = channels[index].second; status=0; slope=offset=nan;
+        fitMethod = 0;
         auto& histogram = *histograms[index]; entries=histogram.GetEntries();
         for(int peak=0;peak<3;++peak) {
             mean[peak]=meanError[peak]=sigma[peak]=fwhm[peak]=fwhmError[peak]=resolution[peak]=nan;
@@ -211,7 +266,7 @@ void fit3alpha(const char* inputFile = "",
             for(size_t c=b+1;c<candidates.size();++c) {
                 double gap1=candidates[b]-candidates[a], gap2=candidates[c]-candidates[b];
                 double mismatch=std::abs(gap1/gap2-(referenceEnergy[1]-referenceEnergy[0])/(referenceEnergy[2]-referenceEnergy[1]));
-                if(gap1<(lowRange ? 10. : 16.) || gap2<(lowRange ? 10. : 16.) || mismatch>0.25) continue;
+                if(gap1<(lowRange ? 10. : 16.) || gap2<(lowRange ? 10. : 16.) || mismatch>Fit3AlphaSettings::maximumSpacingMismatch) continue;
                 double strength=0;
                 for(double x:{candidates[a],candidates[b],candidates[c]}) strength+=histogram.GetBinContent(histogram.FindBin(x));
                 double score=mismatch+2./std::max(1.,strength);
@@ -219,6 +274,17 @@ void fit3alpha(const char* inputFile = "",
             }
         if(status==0 && bestScore==1.e99) status=2;
         if(status==0) {
+            fitMethod = 1;
+            auto savePeak = [&](int peak, const TF1& fit, int base) {
+                peakStatus[peak] = 0;
+                mean[peak] = fit.GetParameter(base + 1);
+                meanError[peak] = fit.GetParError(base + 1);
+                sigma[peak] = fit.GetParameter(base + 2);
+                fwhm[peak] = 2.354820045 * sigma[peak];
+                fwhmError[peak] = 2.354820045 * fit.GetParError(base + 2);
+                resolution[peak] = 100. * fwhm[peak] / mean[peak];
+            };
+            std::array<std::unique_ptr<TF1>,3> curves;
             double halfWidth=(lowRange ? 0.45 : 0.32)*std::min(seeds[1]-seeds[0],seeds[2]-seeds[1]);
             const double sigmaMaximum = halfWidth * (lowRange ? 0.8 : 0.5);
             for(int peak=0;peak<3;++peak) {
@@ -234,10 +300,27 @@ void fit3alpha(const char* inputFile = "",
                     status=3; continue;
                 }
                 fit.SetLineColor(peak+2);
-                histogram.GetListOfFunctions()->Add(fit.Clone());
-                mean[peak]=fit.GetParameter(1); meanError[peak]=fit.GetParError(1); sigma[peak]=fit.GetParameter(2);
-                fwhm[peak]=2.354820045*sigma[peak]; fwhmError[peak]=2.354820045*fit.GetParError(2);
-                resolution[peak]=100.*fwhm[peak]/mean[peak];
+                curves[peak].reset(static_cast<TF1*>(fit.Clone()));
+                savePeak(peak, fit, 0);
+            }
+            if (status == 3) {
+                TF1 joint(Form("triplet_m%d_ch%02d", module, channel),
+                          "gaus(0)+gaus(3)+gaus(6)+pol0(9)", searchMin, searchMax);
+                const double ratio = (referenceEnergy[1] - referenceEnergy[0])
+                                   / (referenceEnergy[2] - referenceEnergy[1]);
+                if (Fit3AlphaSettings::fitJointTriplet(histogram, seeds, ratio, joint)) {
+                    for (int peak = 0; peak < 3; ++peak)
+                        savePeak(peak, joint, 3 * peak);
+                    histogram.GetListOfFunctions()->Add(joint.Clone());
+                    fitMethod = 2;
+                    status = 0;
+                } else {
+                    fitMethod = 3;
+                }
+            }
+            if (fitMethod != 2) {
+                for (auto& curve : curves)
+                    if (curve) histogram.GetListOfFunctions()->Add(curve.release());
             }
         }
         output->cd();
@@ -273,11 +356,12 @@ void fit3alpha(const char* inputFile = "",
             }
         }
         histogram.Write();
+        const char* methodNames[] = {"none", "independent", "joint", "joint_failed"};
         for(int peak=0;peak<3;++peak) {
             const double energyMean=offset+slope*mean[peak], energyFwhm=slope*fwhm[peak];
             dump << module << '\t' << channel << '\t' << isotope[peak] << '\t' << entries << '\t' << status << '\t' << peakStatus[peak]
                  << '\t' << mean[peak] << '\t' << meanError[peak] << '\t' << fwhm[peak] << '\t' << fwhmError[peak]
-                 << '\t' << resolution[peak] << '\t' << energyMean << '\t' << energyFwhm << '\t' << 100.*energyFwhm/energyMean << '\n';
+                 << '\t' << resolution[peak] << '\t' << energyMean << '\t' << energyFwhm << '\t' << 100.*energyFwhm/energyMean << '\t' << methodNames[fitMethod] << '\n';
         }
         parameters << module << '\t' << channel << '\t' << status
                    << '\t' << offset << '\t' << slope << '\n';
