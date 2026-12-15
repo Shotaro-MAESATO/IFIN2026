@@ -32,6 +32,12 @@ inline constexpr double carbon_mass_mev = 11174.862; // 12C nuclear mass.
 inline constexpr double carbon13_nuclear_mass_mev =
     carbon_mass_mev + (13.00335483507 - 12.0) * 931.49410372;
 
+// 16O nuclear mass = neutral atom minus eight electron masses plus total ionization energy.
+// https://physics.nist.gov/cgi-bin/Compositions/stand_alone.pl?ele=O
+// https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=O&units=1
+inline constexpr double oxygen16_nuclear_mass_mev =
+    15.99491461957 * 931.49410372 - 8.0 * 0.51099895069 + 0.002043843;
+
 // Histogram axis in MeV. Negative values are retained to diagnose calibration offsets.
 inline constexpr int excitation_bins = 1500;
 inline constexpr double excitation_min_mev = -5.0;
@@ -129,6 +135,9 @@ public:
           excitation_carbon13("h_13C_Ex",
               "^{13}C target hypothesis, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
+          excitation_oxygen16("h_16O_Ex",
+              "^{16}O target hypothesis, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
+              carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
               rings, angle_edges().data(),
@@ -170,6 +179,7 @@ public:
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
         excitation_carbon13.SetDirectory(nullptr);
+        excitation_oxygen16.SetDirectory(nullptr);
         load_theory_tables();
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
             histogram->SetDirectory(nullptr);
@@ -266,11 +276,15 @@ public:
         particle.excitation_mev = excitation_energy(transverse, particle.energy_mev);
         if (!std::isfinite(particle.excitation_mev)) return;
 
-        // Use the same particle for both hypotheses. Only 12C is stored in the tree.
+        // Use the same particle for all target hypotheses. Only 12C is stored in the tree.
         excitation_all.Fill(particle.excitation_mev);
         const double ex13_mev = excitation_energy(
             transverse, particle.energy_mev, carbon12::carbon13_nuclear_mass_mev);
         if (std::isfinite(ex13_mev)) excitation_carbon13.Fill(ex13_mev);
+
+        const double ex16_mev = excitation_energy(
+            transverse, particle.energy_mev, carbon12::oxygen16_nuclear_mass_mev);
+        if (std::isfinite(ex16_mev)) excitation_oxygen16.Fill(ex16_mev);
 
         // Shared hits are displayed in the leading strip's angular bin.
         const double display_radius = detail::inner_radius + (particle.channel + 0.5) * pitch_mm;
@@ -305,6 +319,7 @@ public:
         visit("analysis/12C_Ex", with_waveform);
         visit("analysis/12C_Ex", gated_excitation);
         visit("analysis/13C_Ex", excitation_carbon13);
+        visit("analysis/16O_Ex", excitation_oxygen16);
         visit("analysis/kinematics", kinema_all);
         visit("analysis/kinematics", kinema_with_waveform);
         visit("analysis/kinematics", kinema_alpha);
@@ -398,6 +413,7 @@ private:
     TH1D with_waveform;
     TH1D excitation_all;
     TH1D excitation_carbon13;
+    TH1D excitation_oxygen16;
     TH2D kinema_with_waveform;
     TH2D kinema_all;
     TH2D kinema_alpha;
