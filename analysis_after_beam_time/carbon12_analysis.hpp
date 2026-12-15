@@ -25,7 +25,12 @@ inline constexpr double detector_x_mm = -0.956664;
 inline constexpr double detector_y_mm = -1.19793;
 inline constexpr double detector_z_mm = 40.4;
 inline constexpr double alpha_mass_mev = 3727.379;
-inline constexpr double carbon_mass_mev = 11174.862;
+inline constexpr double carbon_mass_mev = 11174.862; // 12C nuclear mass.
+// Same Z: use the neutral-atom mass difference to obtain the 13C nuclear mass.
+// https://physics.nist.gov/cgi-bin/Compositions/stand_alone.pl?ele=C
+// https://physics.nist.gov/cuu/Constants/Table/allascii.txt
+inline constexpr double carbon13_nuclear_mass_mev =
+    carbon_mass_mev + (13.00335483507 - 12.0) * 931.49410372;
 
 // Histogram axis in MeV. Negative values are retained to diagnose calibration offsets.
 inline constexpr int excitation_bins = 1500;
@@ -121,6 +126,9 @@ public:
           excitation_all("h_12C_Ex",
               "^{12}C excitation, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
+          excitation_carbon13("h_13C_Ex",
+              "^{13}C target hypothesis, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
+              carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
               rings, angle_edges().data(),
@@ -161,6 +169,7 @@ public:
         beam_counts.SetMinimum(0);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
+        excitation_carbon13.SetDirectory(nullptr);
         load_theory_tables();
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
             histogram->SetDirectory(nullptr);
@@ -177,7 +186,8 @@ public:
                           carbon12::detector_y_mm + radius_mm * std::sin(phi_rad));
     }
 
-    static double excitation_energy(double radius_mm, double kinetic_energy)
+    static double excitation_energy(double radius_mm, double kinetic_energy,
+                                    double target_mass_mev = carbon12::carbon_mass_mev)
     {
         if (!std::isfinite(radius_mm) || radius_mm < 0 || !std::isfinite(kinetic_energy) || kinetic_energy < 0) {
             return std::numeric_limits<double>::quiet_NaN();
@@ -192,16 +202,16 @@ public:
             + scattered_momentum * scattered_momentum
             - 2.0 * incident_momentum * scattered_momentum * cos_theta;
         const double transferred_energy = carbon12::beam_energy_mev - kinetic_energy;
-        const double mass_squared_difference = 2.0 * carbon12::carbon_mass_mev * transferred_energy
+        const double mass_squared_difference = 2.0 * target_mass_mev * transferred_energy
             + transferred_energy * transferred_energy - recoil_momentum_squared;
-        const double missing_mass_squared = carbon12::carbon_mass_mev * carbon12::carbon_mass_mev
+        const double missing_mass_squared = target_mass_mev * target_mass_mev
             + mass_squared_difference;
-        if (missing_mass_squared <= 0 || carbon12::carbon_mass_mev + transferred_energy <= 0) {
+        if (missing_mass_squared <= 0 || target_mass_mev + transferred_energy <= 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        // Equivalent to sqrt(P_recoil^2) - M(12C), with reduced cancellation.
+        // Equivalent to sqrt(P_recoil^2) - M(target), with reduced cancellation.
         return mass_squared_difference
-            / (std::sqrt(missing_mass_squared) + carbon12::carbon_mass_mev);
+            / (std::sqrt(missing_mass_squared) + target_mass_mev);
     }
 
     bool accepts_alpha(int seg, int ch, double energy, double amax, double hard_amax = 0.0) const
@@ -256,7 +266,11 @@ public:
         particle.excitation_mev = excitation_energy(transverse, particle.energy_mev);
         if (!std::isfinite(particle.excitation_mev)) return;
 
+        // Use the same particle for both hypotheses. Only 12C is stored in the tree.
         excitation_all.Fill(particle.excitation_mev);
+        const double ex13_mev = excitation_energy(
+            transverse, particle.energy_mev, carbon12::carbon13_nuclear_mass_mev);
+        if (std::isfinite(ex13_mev)) excitation_carbon13.Fill(ex13_mev);
 
         // Shared hits are displayed in the leading strip's angular bin.
         const double display_radius = detail::inner_radius + (particle.channel + 0.5) * pitch_mm;
@@ -290,6 +304,7 @@ public:
         visit("analysis/12C_Ex", excitation_all);
         visit("analysis/12C_Ex", with_waveform);
         visit("analysis/12C_Ex", gated_excitation);
+        visit("analysis/13C_Ex", excitation_carbon13);
         visit("analysis/kinematics", kinema_all);
         visit("analysis/kinematics", kinema_with_waveform);
         visit("analysis/kinematics", kinema_alpha);
@@ -382,6 +397,7 @@ private:
 
     TH1D with_waveform;
     TH1D excitation_all;
+    TH1D excitation_carbon13;
     TH2D kinema_with_waveform;
     TH2D kinema_all;
     TH2D kinema_alpha;
