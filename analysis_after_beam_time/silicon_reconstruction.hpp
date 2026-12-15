@@ -39,6 +39,8 @@ inline constexpr unsigned max_search_steps = 4096;
 // Maximum resolved particles per Junction segment. A shared cluster has at most two strips.
 // False treats every observed strip as a separate particle candidate, regardless of adjacency.
 inline constexpr bool allow_charge_sharing = false;
+// Rescue one time-isolated J1-O1 pair only from unsolved J2-O1 or J1-O2 segments.
+inline constexpr bool recover_isolated_pairs = true;
 inline constexpr unsigned max_particles_per_segment = 3;
 inline constexpr unsigned max_candidates_per_segment = 4096;
 inline constexpr double merged_energy_half_width_mev = 0.12;
@@ -72,6 +74,7 @@ struct Particle {
     bool junction_merged = false; // Multiple particles contribute to this Junction cluster.
     bool ohmic_merged = false; // Multiple particles contribute to this Ohmic cluster.
     bool energy_from_ohmic = false;
+    bool recovered = false;
 };
 
 enum class Status { Unmatched, Unique, Ambiguous, UnsupportedSharing, Busy, Invalid };
@@ -85,6 +88,7 @@ struct Result {
 // Optional policies permit controlled comparisons using the same reconstruction algorithm.
 // An empty energy predicate preserves the fixed single-strip energy gate.
 struct ReconstructionOptions {
+    bool recover_isolated = false; // Enabled by configured_options for production.
     // One CFD window is used for all candidate topologies.
     Gate pair_cfd_time_ns = cfd_time_ns;
     // Arguments: segment (1-4), observed J count, observed O count, sum(E_J)-sum(E_O) [MeV].
@@ -101,6 +105,28 @@ struct ReconstructionOptions {
 ReconstructionOptions configured_options(const std::string& calibration_path,
                                           bool use_pattern_model = use_segment_pattern_gate);
 
+// One entry per occupied two-sided segment. Indices 0..8 denote J1-O1 through J3-O3.
+class StageHistograms {
+public:
+    explicit StageHistograms(const std::string& stage);
+    void fill(int nj, int no, double ej, double eo, const Strip& j, const Strip& o);
+
+    template<class Visitor>
+    void visit(Visitor visitor)
+    {
+        for (auto& hist : correlation) visitor(directory.c_str(), *hist);
+        for (auto& hist : difference) visitor(directory.c_str(), *hist);
+        visitor(directory.c_str(), *timestamp);
+        visitor(directory.c_str(), *cfd);
+    }
+
+private:
+    std::string directory;
+    std::array<std::unique_ptr<TH2D>, 9> correlation;
+    std::array<std::unique_ptr<TH1D>, 9> difference;
+    std::unique_ptr<TH1D> timestamp, cfd;
+};
+
 class Reconstruction {
 public:
     explicit Reconstruction(ReconstructionOptions options = {});
@@ -111,15 +137,26 @@ public:
     {
         visit("analysis", match_success);
         visit("analysis", match_failure);
-        for (auto* hist : histograms()) visit("silicon/reconstruction", *hist);
+        visit("silicon/reconstruction", outcome);
+        visit("silicon/reconstruction", energy);
+        visit("silicon/reconstruction", *position);
+        visit("silicon/reconstruction", recovered_energy);
+        if (allow_charge_sharing) {
+            visit("silicon/reconstruction", junction_fraction);
+            visit("silicon/reconstruction", ohmic_fraction);
+        }
+        before_gate.visit(visit);
+        after_time.visit(visit);
+        after_energy.visit(visit);
     }
 
 private:
     ReconstructionOptions options_;
-    std::array<TH1*, 12> histograms();
-    TH2D energy_11, energy_21, energy_12, energy_22;
+    StageHistograms before_gate{"before_gate"};
+    StageHistograms after_time{"after_time_gate"};
+    StageHistograms after_energy{"after_energy_gate"};
     TH2D junction_fraction, ohmic_fraction;
-    TH1D single_energy_difference, timestamp_difference, cfd_difference, outcome, energy;
+    TH1D recovered_energy, outcome, energy;
     std::unique_ptr<TH2Poly> position;
     TProfile match_success, match_failure;
 };

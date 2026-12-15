@@ -19,6 +19,7 @@
 #include <TDirectory.h>
 #include <TH1I.h>
 #include <TH2I.h>
+#include <TProfile2D.h>
 #include <THttpServer.h>
 #include <TTree.h>
 
@@ -48,6 +49,7 @@ struct HistogramAxis {
 constexpr HistogramAxis adc_hard_axis{595, 50.0, 6000.0};
 constexpr HistogramAxis adc_fir_axis{400, 0.0, 8000.0};
 constexpr HistogramAxis energy_axis{300, 0.0, 30.0};
+constexpr HistogramAxis waveform_energy_axis{30, 0.0, 30.0};
 constexpr HistogramAxis timing_cfd_axis{500, 500.0, 1000.0};
 constexpr HistogramAxis time_resolution_axis{3000, -750.0, 750.0};
 constexpr HistogramAxis correlation_energy_axis{300, 0.0, 30.0};
@@ -86,6 +88,9 @@ struct SiliconSegmentHistograms {
     std::unique_ptr<TH2I> adc_hard;
     std::unique_ptr<TH2I> adc_fir;
     std::unique_ptr<TH2I> energy;
+    std::unique_ptr<TH2I> waveform_total;
+    std::unique_ptr<TH2I> waveform_missing;
+    std::unique_ptr<TProfile2D> waveform_efficiency;
     std::unique_ptr<TH2I> timing_cfd;
     std::unique_ptr<TH2I> time_resolution;
     std::unique_ptr<TH2I> ohmic_trigger_timing;
@@ -219,7 +224,12 @@ struct SiliconHit {
 struct SiliconOutput {
     int silicon_count = 0;
     std::vector<bool> adjacent_dead, adjacent_noisy;
-    // -1 means no silicon was available for reconstruction.
+    // Counts and flags are independent of the full-assignment status codes.
+    int particle_count = 0;
+    bool has_particle = false;
+    bool partial_event = false;
+    std::vector<bool> has_waveform; // Per input hit, even when waveform storage is disabled.
+    std::vector<bool> recovered;    // Per particle, only for isolated-pair recovery.
     // One flag per reconstructed particle, indexed like junction_index_si.
     std::vector<bool> alpha_gate;
     std::array<std::vector<bool>, carbon12::kinematic_gates.size()> kinema_gate;
@@ -244,6 +254,11 @@ struct SiliconOutput {
     void clear()
     {
         silicon_count = 0;
+        particle_count = 0;
+        has_particle = false;
+        partial_event = false;
+        has_waveform.clear();
+        recovered.clear();
         adjacent_dead.clear();
         adjacent_noisy.clear();
         alpha_gate.clear();
@@ -304,6 +319,7 @@ struct SiliconOutput {
         energy.push_back(hit.energy);
         amax_hard.emplace_back(hardware_amax, hardware_amax + 4);
         amax.push_back(hit.amax);
+        has_waveform.push_back(!samples.empty());
         waveform.push_back(samples);
         if (save_processed_waveforms) {
             waveform_bsub.push_back(std::move(hit.baseline_subtracted));
@@ -352,6 +368,9 @@ struct SiliconAnalysis::State {
             visit("silicon/spectra", *histograms.adc_hard);
             visit("silicon/spectra", *histograms.adc_fir);
             visit("silicon/spectra", *histograms.energy);
+            visit("silicon/waveform_efficiency", *histograms.waveform_total);
+            visit("silicon/waveform_efficiency", *histograms.waveform_missing);
+            visit("silicon/waveform_efficiency", *histograms.waveform_efficiency);
             visit("silicon/timing_cfd", *histograms.timing_cfd);
             visit("silicon/time_resolution", *histograms.time_resolution);
             if (histograms.ohmic_trigger_timing)
@@ -394,6 +413,21 @@ SiliconAnalysis::SiliconAnalysis(const std::string& calibration_path, bool build
             name + "_energy",
             "Calibrated energy by channel - " + detector_label + ";Silicon channel;Energy (MeV)",
             channel_axis, energy_axis);
+
+        const auto axes = detector_label + ";Silicon channel;Energy [MeV]";
+        histograms.waveform_total = make_histogram(
+            name + "_total", "All hits - " + axes, channel_axis, waveform_energy_axis);
+        histograms.waveform_missing = make_histogram(
+            name + "_missing", "No waveform - " + axes, channel_axis, waveform_energy_axis);
+        auto& efficiency = histograms.waveform_efficiency;
+        efficiency = std::make_unique<TProfile2D>(
+            (name + "_efficiency").c_str(), ("Waveform present - " + axes + ";Efficiency [%]").c_str(),
+            channel_axis.bins, channel_axis.min, channel_axis.max,
+            waveform_energy_axis.bins, waveform_energy_axis.min, waveform_energy_axis.max);
+        efficiency->SetDirectory(nullptr);
+        efficiency->SetOption("COLZ");
+        efficiency->SetMinimum(0.);
+        efficiency->SetMaximum(100.);
 
         histograms.timing_cfd = make_histogram(
             name, "CFD timing by channel - " + detector_label + ";si_ch;CFD timing (samples)",
@@ -446,11 +480,16 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
         || !tree.Branch("energy_hard", &output.energy)
         || !tree.Branch("amax_hard", &output.amax_hard)
         || !tree.Branch("amax", &output.amax)
+        || !tree.Branch("has_waveform_si", &output.has_waveform)
         || (save_waveforms && !tree.Branch("waveform", &output.waveform))) {
         throw std::runtime_error("Cannot create silicon output branches");
     }
     if (state->reconstruction
-        && (!tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
+        && (!tree.Branch("event_size_particle_si", &output.particle_count, "event_size_particle_si/I")
+            || !tree.Branch("has_particle_si", &output.has_particle, "has_particle_si/O")
+            || !tree.Branch("partial_event_si", &output.partial_event, "partial_event_si/O")
+            || !tree.Branch("recovered_si", &output.recovered)
+            || !tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
             || !tree.Branch("event_alpha_gate_si", &output.event_alpha_gate, "event_alpha_gate_si/O")
             || !tree.Branch("event_kinema_gate_si", &output.event_kinema_gate)
             || !tree.Branch("alpha_gate_si", &output.alpha_gate)
@@ -566,6 +605,9 @@ SiliconHit SiliconAnalysis::State::analyze_hit(const DetectorAddress& address,
 
     if (std::isfinite(energy)) {
         segment_histograms.energy->Fill(hit.channel, energy);
+        segment_histograms.waveform_total->Fill(hit.channel, energy);
+        if (waveform.empty()) segment_histograms.waveform_missing->Fill(hit.channel, energy);
+        segment_histograms.waveform_efficiency->Fill(hit.channel, energy, waveform.empty() ? 0. : 100.);
         auto& segment = segment_histograms.correlations;
         auto& channel = segment_histograms.channel_correlations[hit.channel];
         segment.amax_hard->Fill(energy, amax_hard);
@@ -602,6 +644,9 @@ void SiliconAnalysis::reconstruct_event()
     }
     const auto result = state->reconstruction->analyze(strips);
     output.reco_status = static_cast<int>(result.status);
+    output.particle_count = static_cast<int>(result.particles.size());
+    output.has_particle = !result.particles.empty();
+    output.partial_event = output.has_particle && result.status != si_reco::Status::Unique;
     output.segment_reco_status.clear();
     for (auto status : result.segment_status) output.segment_reco_status.push_back(static_cast<int>(status));
     for (const auto& particle : result.particles) {
@@ -613,6 +658,7 @@ void SiliconAnalysis::reconstruct_event()
         const int ohmic_neighbor = particle.ohmic_neighbor < 0 ? -1
             : static_cast<int>(output_indices.at(particle.ohmic_neighbor));
         output.ohmic_neighbor_index.push_back(ohmic_neighbor);
+        output.recovered.push_back(particle.recovered);
         output.junction_merged.push_back(particle.junction_merged);
         output.ohmic_merged.push_back(particle.ohmic_merged);
         output.energy_from_ohmic.push_back(particle.energy_from_ohmic);
@@ -633,6 +679,7 @@ void SiliconAnalysis::reconstruct_event()
         reconstructed.junction_neighbor_index = neighbor;
         reconstructed.ohmic_index = static_cast<int>(i);
         reconstructed.ohmic_neighbor_index = ohmic_neighbor;
+        reconstructed.recovered = particle.recovered;
         reconstructed.junction_merged = particle.junction_merged;
         reconstructed.ohmic_merged = particle.ohmic_merged;
         reconstructed.energy_from_ohmic = particle.energy_from_ohmic;

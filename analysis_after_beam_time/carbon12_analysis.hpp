@@ -34,8 +34,7 @@ inline constexpr double excitation_max_mev = 25.0;
 
 // Kinematics axes: laboratory angle in degrees and scattered-alpha energy in MeV.
 inline constexpr int junction_ring_count = 16;
-inline constexpr double theta_min_deg = 30.0;
-inline constexpr double theta_max_deg = 50.0;
+// The displaced annulus sets the angular range of the plots only.
 inline constexpr int kinetic_energy_bins = 500;
 inline constexpr double kinetic_energy_min_mev = 0.0;
 inline constexpr double kinetic_energy_max_mev = 25.0;
@@ -162,6 +161,7 @@ public:
         beam_counts.SetMinimum(0);
         with_waveform.SetDirectory(nullptr);
         excitation_all.SetDirectory(nullptr);
+        load_theory_tables();
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
             histogram->SetDirectory(nullptr);
             histogram->SetOption("COLZ");
@@ -245,7 +245,7 @@ public:
         // A merged Junction pulse has no particle-resolved Amax for the alpha cut.
         particle.alpha_gate = !particle.junction_merged && accepts_alpha(particle.segment, particle.channel,
             particle.leading_energy_mev, particle.amax_soft, particle.amax_hard);
-        particle.kinema_gates.assign(curves.size(), false);
+        particle.kinema_gates.assign(theory_tables.size(), false);
         const double transverse = reaction_radius_mm(particle.radius_mm, particle.phi_rad);
         particle.theta_deg = angle_deg(transverse);
         const double x_mm = carbon12::detector_x_mm + particle.radius_mm * std::cos(particle.phi_rad);
@@ -265,11 +265,10 @@ public:
         excitation_all.Fill(particle.excitation_mev);
         if (particle.has_waveform) with_waveform.Fill(particle.excitation_mev);
         kinema_alpha.Fill(display_theta, particle.energy_mev);
-        if (particle.theta_deg < carbon12::theta_min_deg || particle.theta_deg > carbon12::theta_max_deg) return;
 
         bool accepted_kinema = false;
-        for (size_t i = 0; i < curves.size(); ++i) {
-            const double delta = particle.energy_mev - curves[i]->Eval(particle.theta_deg);
+        for (size_t i = 0; i < theory_tables.size(); ++i) {
+            const double delta = particle.energy_mev - theory_tables[i].Eval(particle.theta_deg);
             if (std::abs(delta) <= carbon12::kinematic_gates[i].half_width_mev) {
                 particle.kinema_gates[i] = true;
                 accepted_kinema = true;
@@ -304,15 +303,13 @@ private:
         "Alpha and kinematics gates;E_{x} [MeV];Particles",
         carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev};
     carbon12::GateFlags event_gates{};
-    // Non-owning views of the curves attached to the ordinary kinema histogram.
-    std::array<const TGraph*, carbon12::kinematic_gates.size()> curves{};
-    void add_theory_curves(TH2D& histogram)
+    // Physics uses the full tables. Each histogram owns a separate display graph.
+    std::array<TGraph, carbon12::kinematic_gates.size()> theory_tables;
+
+    void load_theory_tables()
     {
         const auto& gates = carbon12::kinematic_gates;
-        const int colors[] = {kRed + 1, kOrange + 7, kGreen + 2, kMagenta + 1};
-        auto legend = std::make_unique<TLegend>(0.62, 0.72, 0.88, 0.90);
-        legend->SetBorderSize(0);
-        legend->SetFillStyle(0);
+        const auto detector_edges = angle_edges();
         for (size_t state = 0; state < gates.size(); ++state) {
             const std::string path = std::string("kinema/alpha_12C_") + gates[state].state + ".txt";
             std::ifstream input(path);
@@ -334,27 +331,48 @@ private:
             }
             std::sort(points.begin(), points.end());
             if (input.bad() || points.size() < 2
-                || points.front().first > carbon12::theta_min_deg
-                || points.back().first < carbon12::theta_max_deg) {
-                throw std::runtime_error("Kinematics table does not cover the histogram: " + path);
+                || points.front().first > detector_edges.front()
+                || points.back().first < detector_edges.back()) {
+                throw std::runtime_error("Kinematics table does not cover the detector: " + path);
             }
-            TGraph full;
-            for (const auto& [theta, energy] : points) full.SetPoint(full.GetN(), theta, energy);
+            auto& table = theory_tables[state];
+            for (const auto& [theta, energy] : points) {
+                table.SetPoint(table.GetN(), theta, energy);
+            }
+            table.SetBit(TGraph::kIsSortedX);
+        }
+    }
+
+    void add_theory_curves(TH2D& histogram) const
+    {
+        const auto& gates = carbon12::kinematic_gates;
+        const int colors[] = {kRed + 1, kOrange + 7, kGreen + 2, kMagenta + 1};
+        const double theta_min = histogram.GetXaxis()->GetXmin();
+        const double theta_max = histogram.GetXaxis()->GetXmax();
+        auto legend = std::make_unique<TLegend>(0.62, 0.72, 0.88, 0.90);
+        legend->SetBorderSize(0);
+        legend->SetFillStyle(0);
+        for (size_t state = 0; state < gates.size(); ++state) {
+            const auto& table = theory_tables[state];
+            const double low = std::max(theta_min, table.GetPointX(0));
+            const double high = std::min(theta_max, table.GetPointX(table.GetN() - 1));
+            if (low >= high) continue;
+
             auto graph = std::make_unique<TGraph>();
             graph->SetName((std::string("theory_") + gates[state].state).c_str());
             graph->SetTitle(gates[state].state);
             graph->SetLineColor(colors[state]);
             graph->SetLineWidth(2);
-            graph->SetPoint(0, carbon12::theta_min_deg, full.Eval(carbon12::theta_min_deg));
-            for (const auto& [theta, energy] : points) {
-                if (theta > carbon12::theta_min_deg && theta < carbon12::theta_max_deg) {
-                    graph->SetPoint(graph->GetN(), theta, energy);
+            graph->SetPoint(0, low, table.Eval(low));
+            for (int i = 0; i < table.GetN(); ++i) {
+                const double theta = table.GetPointX(i);
+                if (theta > low && theta < high) {
+                    graph->SetPoint(graph->GetN(), theta, table.GetPointY(i));
                 }
             }
-            graph->SetPoint(graph->GetN(), carbon12::theta_max_deg, full.Eval(carbon12::theta_max_deg));
+            graph->SetPoint(graph->GetN(), high, table.Eval(high));
             const std::string label = state == 0 ? "g.s." : std::string("E_{x} = ") + gates[state].state + " MeV";
             graph->SetBit(TGraph::kIsSortedX);
-            if (&histogram == &kinema_all) curves[state] = graph.get();
             legend->AddEntry(graph.get(), label.c_str(), "l");
             histogram.GetListOfFunctions()->Add(graph.release(), "L SAME");
         }

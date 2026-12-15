@@ -19,6 +19,7 @@ struct ReconstructedParticle {
     bool junction_merged = false;
     bool ohmic_merged = false;
     bool energy_from_ohmic = false;
+    bool recovered = false; // Isolated pair from an incompletely matched segment.
     int leading_junction_index = -1;
     int module = -1;
     int input_channel = -1;

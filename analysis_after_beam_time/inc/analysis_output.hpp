@@ -66,7 +66,7 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
                                       ReferenceAnalysis& reference_analysis, EventBuilder* event_builder, EventAnalysis& event_analysis)
 {
     make_directory(output, "analysis");
-    const TNamed energy_definition("reconstructed_energy_definition", "Summed calibrated Junction energy [MeV]");
+    const TNamed energy_definition("reconstructed_energy_definition", "Calibrated Junction sum, or Ohmic energy for merged Junction [MeV]");
     const TNamed coordinate_system(silicon_coordinates::frame_key, silicon_coordinates::frame_name);
     const TParameter<double> detector_x("silicon_detector_x_mm", carbon12::detector_x_mm);
     const TParameter<double> detector_y("silicon_detector_y_mm", carbon12::detector_y_mm);
@@ -78,6 +78,10 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
     const TNamed gamma_calibration("rosphere_calibration_file", analysis_config::rosphere_calibration);
     for (const auto* setting : {&energy_definition, &alpha_cuts, &silicon_calibration, &gamma_calibration, &coordinate_system}) {
         if (output.WriteTObject(setting) <= 0) throw std::runtime_error("Cannot write analysis metadata");
+    }
+    if (event_builder) {
+        const TParameter<int> recovery("recover_isolated_pairs", si_reco::recover_isolated_pairs);
+        if (output.WriteTObject(&recovery) <= 0) throw std::runtime_error("Cannot write recovery policy");
     }
     if (event_builder && (si_reco::use_segment_pattern_gate || si_reco::use_fitted_single_pair_gate)) {
         const TNamed model("silicon_energy_gate_model", si_reco::use_segment_pattern_gate

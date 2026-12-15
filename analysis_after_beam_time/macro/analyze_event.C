@@ -32,19 +32,25 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     std::vector<double> energy_hard;
     // std::vector<std::vector<ULong64_t>> amax_hard;
     // std::vector<double> amax;
+    // std::vector<bool> has_waveform_si; // Available even without --wave.
     // std::vector<std::vector<Short_t>> waveform;
 
     // Per-hit LUT flags use the same indices as ch_si.
     // std::vector<bool> adjacent_dead_si;
     // std::vector<bool> adjacent_noisy_si;
-    // Built events only. Status: -1 no silicon, 0 unmatched, 1 unique,
+    // Built events only. A partial event can contain fully matched segments.
+    // Int_t event_size_particle_si = 0;
+    // Bool_t has_particle_si = false;
+    // Bool_t partial_event_si = false;
+    // Full assignment status: 0 unmatched or empty, 1 unique,
     // 2 ambiguous, 3 unsupported sharing, 4 busy, 5 invalid.
     // Int_t reco_status_si = -1;
     // One entry per accepted particle. Indices refer to seg_si/ch_si; -1 means no neighbor.
+    // std::vector<bool> recovered_si; // Isolated pair in an unmatched segment.
     // std::vector<int> junction_index_si;
     // std::vector<int> junction_neighbor_index_si;
     // std::vector<int> ohmic_index_si;
-    // Adopted reconstructed energy is the summed Junction energy.
+    // Use the Ohmic energy for a merged Junction and the Junction sum otherwise.
     // std::vector<double> reco_energy_mev_si;
     // std::vector<int> ohmic_neighbor_index_si;
     // std::vector<int> reco_status_by_segment_si; // Segments 1-4; same codes as reco_status_si.
@@ -140,6 +146,13 @@ void analyze_event(const char* path = "rootfile/event0001.root")
 
     // Silicon.
     bind("event_size_si", &event_size_si);
+    // auto* has_waveform_si_ptr = &has_waveform_si;
+    // bind("has_waveform_si", &has_waveform_si_ptr);
+    // bind("event_size_particle_si", &event_size_particle_si);
+    // bind("has_particle_si", &has_particle_si);
+    // bind("partial_event_si", &partial_event_si);
+    // auto* recovered_si_ptr = &recovered_si;
+    // bind("recovered_si", &recovered_si_ptr);
     // bind("reco_status_si", &reco_status_si);
     // auto* adjacent_dead_si_ptr = &adjacent_dead_si;
     // bind("adjacent_dead_si", &adjacent_dead_si_ptr);

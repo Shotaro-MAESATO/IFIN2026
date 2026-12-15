@@ -90,6 +90,45 @@ std::vector<Group> groups(const std::vector<Cluster>& clusters, bool& limited)
     return result;
 }
 
+bool valid_cfd(const Strip& hit)
+{
+    return std::isfinite(hit.timing_ns) && hit.timing_ns >= 0;
+}
+
+bool pair_in_time(const Strip& j, const Strip& o, Gate fine_gate)
+{
+    const double dt = j.timestamp_ns - o.timestamp_ns;
+    if (valid_cfd(j) && valid_cfd(o)) {
+        return fine_gate.contains(dt + j.timing_ns - o.timing_ns);
+    }
+    return timestamp_ns.contains(dt);
+}
+
+// Count time-compatible pairs before any energy selection. Every strip needs
+// a partner for the timing diagnostic. Uniqueness is tested by Search later.
+struct SegmentTiming {
+    int pairs = 0;
+    int j = -1;
+    int o = -1;
+    Mask covered = 0;
+};
+
+SegmentTiming inspect_timing(const std::vector<int>& junction, const std::vector<int>& ohmic,
+                             const std::vector<Strip>& strips, Gate gate)
+{
+    SegmentTiming timing;
+    for (int j : junction) {
+        for (int o : ohmic) {
+            if (!pair_in_time(strips[j], strips[o], gate)) continue;
+            ++timing.pairs;
+            timing.j = j;
+            timing.o = o;
+            timing.covered |= bit(j) | bit(o);
+        }
+    }
+    return timing;
+}
+
 bool time_matches(const Group& j, const Group& o, const std::vector<Strip>& strips,
                   Gate fine_gate = cfd_time_ns)
 {
@@ -100,11 +139,7 @@ bool time_matches(const Group& j, const Group& o, const std::vector<Strip>& stri
     for (const auto& jc : j.particles) for (const auto& oc : o.particles) {
         const auto& a = strips[leading(jc, strips)];
         const auto& b = strips[leading(oc, strips)];
-        const double dt = a.timestamp_ns - b.timestamp_ns;
-        const bool fine = std::isfinite(a.timing_ns) && a.timing_ns >= 0
-                       && std::isfinite(b.timing_ns) && b.timing_ns >= 0;
-        if (!(fine ? fine_gate.contains(dt + a.timing_ns - b.timing_ns)
-                   : timestamp_ns.contains(dt))) return false;
+        if (!pair_in_time(a, b, fine_gate)) return false;
     }
     return true;
 }
@@ -299,6 +334,7 @@ private:
 ReconstructionOptions configured_options(const std::string& calibration_path, bool use_pattern_model)
 {
     ReconstructionOptions options;
+    options.recover_isolated = recover_isolated_pairs && !allow_charge_sharing;
     if (use_pattern_model) {
         const auto model = std::make_shared<const SegmentPatternGate>(calibration_path);
         options.pattern_energy_match = [model](int segment, int nj, int no, double difference) {
@@ -318,17 +354,47 @@ ReconstructionOptions configured_options(const std::string& calibration_path, bo
     return options;
 }
 
+StageHistograms::StageHistograms(const std::string& stage)
+    : directory("silicon/reconstruction/" + stage)
+{
+    TDirectory::TContext detached(nullptr);
+    for (int j = 1; j <= 3; ++j) {
+        for (int o = 1; o <= 3; ++o) {
+            const int index = (j - 1) * 3 + o - 1;
+            const auto pattern = "j" + std::to_string(j) + "_o" + std::to_string(o);
+            const auto title = "J" + std::to_string(j) + " O" + std::to_string(o) + " (" + stage + ")";
+            correlation[index] = std::make_unique<TH2D>(
+                ("energy_" + pattern).c_str(), (title + ";Ohmic sum [MeV];Junction sum [MeV]").c_str(),
+                250, 0, 25, 250, 0, 25);
+            correlation[index]->SetOption("COLZ");
+            difference[index] = std::make_unique<TH1D>(
+                ("de_" + pattern).c_str(), (title + ";Junction sum - Ohmic sum [MeV];Segments").c_str(),
+                800, -2, 2);
+        }
+    }
+    timestamp = std::make_unique<TH1D>("dt_ts",
+        ("J1 O1 timestamps (" + stage + ");Junction - Ohmic [ns];Segments").c_str(), 200, -100, 100);
+    cfd = std::make_unique<TH1D>("dt_cfd",
+        ("J1 O1 valid CFD (" + stage + ");Junction - Ohmic [ns];Segments").c_str(), 200, -100, 100);
+}
+
+void StageHistograms::fill(int nj, int no, double ej, double eo, const Strip& j, const Strip& o)
+{
+    if (nj < 1 || nj > 3 || no < 1 || no > 3) return;
+    const int index = (nj - 1) * 3 + no - 1;
+    correlation[index]->Fill(eo, ej);
+    difference[index]->Fill(ej - eo);
+    if (nj != 1 || no != 1) return;
+    const double dt = j.timestamp_ns - o.timestamp_ns;
+    timestamp->Fill(dt);
+    if (valid_cfd(j) && valid_cfd(o)) cfd->Fill(dt + j.timing_ns - o.timing_ns);
+}
+
 Reconstruction::Reconstruction(ReconstructionOptions options)
     : options_(std::move(options)),
-      energy_11("energy_j1_o1","J1 O1;Ohmic energy [MeV];Junction energy [MeV]",250,0,25,250,0,25),
-      energy_21("energy_j2_o1","Adjacent J2 O1;Ohmic energy [MeV];Junction sum [MeV]",250,0,25,250,0,25),
-      energy_12("energy_j1_o2","J1 adjacent O2;Ohmic sum [MeV];Junction energy [MeV]",250,0,25,250,0,25),
-      energy_22("energy_j2_o2","Adjacent J2 O2;Ohmic sum [MeV];Junction sum [MeV]",250,0,25,250,0,25),
+      recovered_energy("recovered_energy", "Recovered isolated pairs;Junction energy [MeV];Particles", 1250, 0, 25),
       junction_fraction("sharing_j","J2 O1;Second strip energy fraction;Junction sum - Ohmic [MeV]",100,0,1,400,-2,2),
       ohmic_fraction("sharing_o","J1 O2;Second strip energy fraction;Junction - Ohmic sum [MeV]",100,0,1,400,-2,2),
-      single_energy_difference("de_j1_o1","J1 O1;Junction - Ohmic [MeV];Events",800,-2,2),
-      timestamp_difference("dt_ts","J1 O1 corrected timestamps;Junction - Ohmic [ns];Events",200,-100,100),
-      cfd_difference("dt_cfd","J1 O1 with valid CFD;Junction - Ohmic [ns];Events",200,-100,100),
       outcome("status","Silicon reconstruction;Assignment status;Events with silicon",6,-0.5,5.5),
       energy("energy","Reconstructed silicon energy;Adopted particle energy [MeV];Particles",1250,0,25),
       position(detail::make_annular_hist("position", "Reconstructed position (upstream view);x [mm];y [mm]",
@@ -336,7 +402,10 @@ Reconstruction::Reconstruction(ReconstructionOptions options)
       match_success("si_match_success", "Events with reconstructed silicon particles;;Built events [%]", 1, 0, 1),
       match_failure("si_match_failure", "Events without reconstructed silicon particles;;Built events [%]", 1, 0, 1)
 {
-    for (auto* h : histograms()) h->SetDirectory(nullptr);
+    for (TH1* hist : std::array<TH1*, 6>{&junction_fraction, &ohmic_fraction, &recovered_energy,
+                                         &outcome, &energy, position.get()}) {
+        hist->SetDirectory(nullptr);
+    }
     for (auto* rate : {&match_success, &match_failure}) {
         rate->SetDirectory(nullptr);
         rate->SetMinimum(0.);
@@ -349,12 +418,6 @@ Reconstruction::Reconstruction(ReconstructionOptions options)
     int bin = 1;
     for (auto label : {"Unmatched","Unique","Ambiguous","Unsupported sharing","Busy","Invalid"})
         outcome.GetXaxis()->SetBinLabel(bin++, label);
-}
-
-std::array<TH1*, 12> Reconstruction::histograms()
-{
-    return {&energy_11,&energy_21,&energy_12,&energy_22,&junction_fraction,&ohmic_fraction,
-            &single_energy_difference,&timestamp_difference,&cfd_difference,&outcome,&energy,position.get()};
 }
 
 Result Reconstruction::analyze(const std::vector<Strip>& strips)
@@ -388,17 +451,31 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
             all_hits |= bit(i);
         }
         if (!all_hits) continue;
-        if (options_.sector_energy_match && !junction.empty() && !ohmic.empty()) {
-            double difference = 0;
-            for (int index : junction) difference += strips[index].energy;
-            for (int index : ohmic) difference -= strips[index].energy;
-            if (!options_.sector_energy_match(segment, junction.size(), ohmic.size(), difference)) {
-                result.segment_status[segment - 1] = Status::Unmatched;
-                event_status = Status::Unmatched;
-                continue;
-            }
-        }
+        const int nj = static_cast<int>(junction.size());
+        const int no = static_cast<int>(ohmic.size());
+        double ej = 0;
+        double eo = 0;
+        for (int j : junction) ej += strips[j].energy;
+        for (int o : ohmic) eo += strips[o].energy;
+        auto fill_stage = [&](StageHistograms& histograms) {
+            if (nj && no) histograms.fill(nj, no, ej, eo, strips[junction.front()], strips[ohmic.front()]);
+        };
+        fill_stage(before_gate);
+        const auto timing = inspect_timing(junction, ohmic, strips, options_.pair_cfd_time_ns);
+        if (timing.covered == all_hits) fill_stage(after_time);
+        const bool sector_ok = !options_.sector_energy_match || !nj || !no
+            || options_.sector_energy_match(segment, nj, no, ej - eo);
+
+        // A three-strip segment with only one in-time pair cannot have a
+        // complete solution without charge sharing. Test that pair on its own.
+        const bool isolated = options_.recover_isolated && !allow_charge_sharing
+            && nj + no == 3 && timing.pairs == 1;
         bool limited = false;
+        if (!sector_ok && !isolated) {
+            result.segment_status[segment - 1] = Status::Unmatched;
+            if (event_status == Status::Unique) event_status = Status::Unmatched;
+            continue;
+        }
         const auto jgroups = groups(clusters(junction, strips), limited);
         const auto ogroups = groups(clusters(ohmic, strips), limited);
         std::vector<Candidate> candidates;
@@ -411,23 +488,10 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
                 const auto& jc = j.particles.front();
                 const auto& oc = o.particles.front();
                 const double de = j.energy - o.energy;
-                if (!merged) {
-                    const double dt = strips[leading(jc, strips)].timestamp_ns - strips[leading(oc, strips)].timestamp_ns;
-                    if (junction.size() == j.particles.size() + jc.shared()
-                        && ohmic.size() == o.particles.size() + oc.shared()) {
-                        auto& hist = jc.shared() ? (oc.shared() ? energy_22 : energy_21)
-                                                : (oc.shared() ? energy_12 : energy_11);
-                        hist.Fill(o.energy, j.energy);
-                        if (jc.shared() && !oc.shared()) junction_fraction.Fill(strips[jc.second].energy/j.energy, de);
-                        if (oc.shared() && !jc.shared()) ohmic_fraction.Fill(strips[oc.second].energy/o.energy, de);
-                        if (!jc.shared() && !oc.shared()) {
-                            single_energy_difference.Fill(de);
-                            timestamp_difference.Fill(dt);
-                            const auto& a = strips[jc.first]; const auto& b = strips[oc.first];
-                            if (std::isfinite(a.timing_ns) && a.timing_ns >= 0 && std::isfinite(b.timing_ns) && b.timing_ns >= 0)
-                                cfd_difference.Fill(dt + a.timing_ns - b.timing_ns);
-                        }
-                    }
+                if (!merged && (jc.shared() || oc.shared())
+                    && nj == 1 + jc.shared() && no == 1 + oc.shared()) {
+                    if (jc.shared() && !oc.shared()) junction_fraction.Fill(strips[jc.second].energy / j.energy, de);
+                    if (oc.shared() && !jc.shared()) ohmic_fraction.Fill(strips[oc.second].energy / o.energy, de);
                 }
                 bool energy_ok = false;
                 if (options_.pattern_energy_match) {
@@ -465,14 +529,33 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
             }
         }
         Search search{candidates};
-        if (!limited) search.run(all_hits);
+        if (!limited && sector_ok) search.run(all_hits);
         Status status = Status::Unique;
         if (limited || search.busy) status = Status::Busy;
         else if (search.solutions == 0) status = Status::Unmatched;
         else if (search.solutions > 1) status = Status::Ambiguous;
         result.segment_status[segment - 1] = status;
-        if (status != Status::Unique) { event_status = status; continue; }
-        for (int id : search.solution) for (const auto& particle : candidates[id].particles) {
+        bool recovered = false;
+        if (status == Status::Unique) {
+            fill_stage(after_energy);
+        } else {
+            // Keep the full-assignment status even when a pair is recovered.
+            // Failure priority is independent of the order of the four segments.
+            if (event_status == Status::Unique || status == Status::Busy
+                || (status == Status::Ambiguous && event_status == Status::Unmatched)) {
+                event_status = status;
+            }
+            if (!isolated || status != Status::Unmatched) continue;
+            const Mask pair = bit(timing.j) | bit(timing.o);
+            Search rescue{candidates};
+            rescue.run(pair);
+            if (rescue.busy || rescue.solutions != 1) continue;
+            search.solution = std::move(rescue.solution);
+            recovered = true;
+        }
+        for (int id : search.solution) for (auto particle : candidates[id].particles) {
+            particle.recovered = recovered;
+            if (recovered) recovered_energy.Fill(particle.energy_mev);
             result.particles.push_back(particle);
             energy.Fill(particle.energy_mev);
             const std::array<int, 2> js{particle.junction, particle.neighbor};
