@@ -1,3 +1,4 @@
+#include "inc/root_canvas.hpp"
 #include "inc/root_commands.hpp"
 #include "inc/root_count.hpp"
 
@@ -179,13 +180,26 @@ std::string command_text(const char* line)
 }
 
 class VRoot : public TRint {
+    vroot::CanvasCommands canvas_commands;
+
 public:
     using TRint::TRint;
 
     Longptr_t ProcessLine(const char* line, Bool_t sync, Int_t* error) override
     {
         const auto text = command_text(line);
-        if (text == "count" || text.compare(0, 6, "count ") == 0 || text.compare(0, 6, "count\t") == 0) {
+        std::istringstream args(text);
+        std::string command;
+        args >> command;
+        if (command == "canvas") {
+            canvas_commands.create(args);
+            return 0;
+        }
+        if (command == "delcanvas") {
+            canvas_commands.close(args);
+            return 0;
+        }
+        if (command == "count") {
             vroot::count_command(text);
             return 0;
         }
@@ -193,7 +207,7 @@ public:
             ::ls();
             return 0;
         }
-        if (text == "cd" || text.compare(0, 3, "cd ") == 0 || text.compare(0, 3, "cd\t") == 0) {
+        if (command == "cd") {
             const auto start = text.find_first_not_of(" \t", 2);
             ::cd(start == std::string::npos ? "/" : text.c_str() + start);
             return 0;
@@ -231,6 +245,10 @@ public:
         if (hit != objects.end()) {
             if (arrow == std::string::npos) {
                 auto* object = directory->Get(hit->first.c_str());
+                if (auto* hist = dynamic_cast<TH1*>(object)) {
+                    canvas_commands.draw(*hist);
+                    return 0;
+                }
                 if (object) {
                     object->Draw();
                     if (gPad) {
@@ -263,7 +281,15 @@ public:
                 type_name.erase(std::remove(type_name.begin(), type_name.end(), '*'), type_name.end());
                 type_name.erase(std::remove(type_name.begin(), type_name.end(), ' '), type_name.end());
                 auto* type = TClass::GetClass(type_name.c_str());
-                if (type && (type->InheritsFrom(TH1::Class()) || type->InheritsFrom(TCanvas::Class()))) {
+                if (type && type->InheritsFrom(TH1::Class())) {
+                    // Let Cling resolve the variable, even when its name differs from GetName().
+                    const auto address = pointer ? identifier : "&" + identifier;
+                    const auto expression = "reinterpret_cast<Longptr_t>(static_cast<TH1*>(" + address + "));";
+                    auto* hist = reinterpret_cast<TH1*>(TRint::ProcessLine(expression.c_str(), true, error));
+                    if (hist) canvas_commands.draw(*hist);
+                    return 0;
+                }
+                if (type && type->InheritsFrom(TCanvas::Class())) {
                     const auto expression = pointer
                         ? "if (" + identifier + ") " + identifier + "->Draw();"
                         : identifier + ".Draw();";
@@ -280,6 +306,14 @@ public:
         const std::string input(buffer, *cursor);
         std::smatch match;
         Names names;
+
+        static const std::regex canvas_target(R"re(^\s*delcanvas\s+(?:"([^"]*)|([^"\s]*))$)re");
+        if (std::regex_match(input, match, canvas_target)) {
+            const auto prefix = match[1].matched ? match[1].str() : match[2].str();
+            TIter next(gROOT->GetListOfCanvases());
+            while (auto* canvas = next()) names.insert(canvas->GetName());
+            return complete_name(buffer, cursor, out, prefix, names).value_or(-1);
+        }
 
         // A quoted target can contain spaces. Stop completing once the axis starts.
         static const std::regex count_target(R"re(^\s*count\s+(?:"([^"]*)|([^"\s]*))$)re");
@@ -351,7 +385,7 @@ public:
         static const std::regex first_word(R"(^\s*([^\s()<>;"]+)$)");
         if (input.size() == std::strlen(buffer) && std::regex_match(input, match, first_word)) {
             const std::string prefix = match[1];
-            names = {"cd ", "count ", "ls"};
+
             for (const auto& entry : directory_entries(gDirectory, TH1::Class()))
                 names.insert(histogram_alias(entry.first));
             for (const auto& entry : directory_entries(gDirectory, TTree::Class()))
@@ -365,8 +399,7 @@ public:
             // A second Tab after completing an object name inserts its member-access arrow.
             Names member_targets;
             for (const auto& name : names) {
-                if (name != "ls" && name != "cd " && name != "count "
-                    && (prefix == name || prefix == name + "-")) {
+                if (prefix == name || prefix == name + "-") {
                     member_targets.insert(name + "->");
                 }
             }
@@ -374,6 +407,7 @@ public:
                 return complete_name(buffer, cursor, out, prefix, member_targets).value_or(-1);
             }
 
+            names.insert({"canvas ", "cd ", "count ", "delcanvas ", "ls"});
             // An exact local match is handled even when it needs no more characters.
             if (const auto result = complete_name(buffer, cursor, out, prefix, names))
                 return *result;
