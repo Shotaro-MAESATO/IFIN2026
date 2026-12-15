@@ -119,7 +119,7 @@ public:
               "^{12}C excitation, alpha gate with Junction waveform;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           excitation_all("h_12C_Ex",
-              "^{12}C excitation, alpha gate;E_{x} [MeV];Reconstructed particles",
+              "^{12}C excitation, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
@@ -256,13 +256,14 @@ public:
         particle.excitation_mev = excitation_energy(transverse, particle.energy_mev);
         if (!std::isfinite(particle.excitation_mev)) return;
 
+        excitation_all.Fill(particle.excitation_mev);
+
         // Shared hits are displayed in the leading strip's angular bin.
         const double display_radius = detail::inner_radius + (particle.channel + 0.5) * pitch_mm;
         const double display_theta = angle_deg(reaction_radius_mm(display_radius, particle.phi_rad));
         kinema_all.Fill(display_theta, particle.energy_mev);
         if (particle.has_waveform) kinema_with_waveform.Fill(display_theta, particle.energy_mev);
         if (!particle.alpha_gate) return;
-        excitation_all.Fill(particle.excitation_mev);
         if (particle.has_waveform) with_waveform.Fill(particle.excitation_mev);
         kinema_alpha.Fill(display_theta, particle.energy_mev);
 

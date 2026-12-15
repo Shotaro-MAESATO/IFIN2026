@@ -17,11 +17,13 @@ Missing polygons or invalid soft Amax reject the particle.
 An empty cut filename gives no alpha acceptance.
 alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
 
-kinema includes all reconstructed Junction particles.
-kinema_alpha and h_12C_Ex use alpha-selected reconstructed Junction particles.
-kinema_with_waveform additionally requires a waveform.
-analysis/12C_Ex/h_12C_Ex_alpha_kinema additionally requires any
-theory-curve gate defined in carbon12_analysis.hpp (the union of the gates).
+kinema and h_12C_Ex include every reconstructed particle with finite excitation energy.
+Neither requires an alpha gate, a kinematics gate, or a waveform.
+kinema_with_waveform requires a Junction waveform.
+kinema_alpha requires the alpha gate.
+h_12C_Ex_with_waveform requires the alpha gate and a Junction waveform.
+h_12C_Ex_alpha_kinema requires the alpha gate and at least one
+theory-curve gate defined in carbon12_analysis.hpp.
 beam/h_12C_444_per_beam_pulse displays the integral of
 h_12C_Ex_alpha_kinema over 4.44 +/- 0.4 MeV divided by cumulative beam pulses.
 The title shows the latest ratio and numerator/denominator.
