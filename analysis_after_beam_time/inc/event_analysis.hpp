@@ -103,6 +103,7 @@ public:
 
     void register_histograms(THttpServer& server)
     {
+        physics.configure_online_excitation_maps();
         visit_histograms([&](const char* path, TH1& histogram) {
             if (!server.Register(path, &histogram)) {
                 throw std::runtime_error("Cannot register event analysis histogram");
@@ -117,6 +118,7 @@ public:
                 throw std::runtime_error("Cannot write event analysis histogram");
             }
         });
+        physics.write_excitation_canvases(output);
     }
 
     void reset_histograms()

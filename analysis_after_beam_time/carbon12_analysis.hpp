@@ -43,6 +43,11 @@ inline constexpr int excitation_bins = 1500;
 inline constexpr double excitation_min_mev = -5.0;
 inline constexpr double excitation_max_mev = 25.0;
 
+// Shared Z scale for the three excitation maps. Higher counts saturate only in the display.
+inline constexpr double excitation_z_min = 1.0;
+inline constexpr double excitation_z_max = 5000.0;
+inline constexpr int excitation_color_levels = 120;
+
 // Kinematics axes: laboratory angle in degrees and scattered-alpha energy in MeV.
 inline constexpr int junction_ring_count = 16;
 // The displaced annulus sets the angular range of the plots only.
@@ -82,7 +87,12 @@ inline bool accepts_alpha(double energy_mev, double amax_soft, double amax_hard,
 #include "beam_monitor.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/event_data.hpp"
+#include "inc/histogram_directory.hpp"
 
+#include <TCanvas.h>
+#include <TColor.h>
+#include <TROOT.h>
+#include <TExec.h>
 #include <TH1D.h>
 #include <TCutG.h>
 #include <TFile.h>
@@ -124,20 +134,93 @@ class Carbon12Analysis {
         return edges;
     }
 
+    static void set_excitation_scale(TH2D& map)
+    {
+        map.SetMinimum(carbon12::excitation_z_min);
+        map.SetMaximum(carbon12::excitation_z_max);
+        map.SetContour(carbon12::excitation_color_levels);
+    }
+
+    // A spectrum and its angular distribution always use the same particles.
+    struct ExcitationSpectra {
+        const std::string directory;
+        const std::string canvas_name;
+        TH1D spectrum;
+        TH2D vs_theta_lab;
+
+        ExcitationSpectra(const std::string& isotope, const std::string& title)
+            : directory("analysis/" + isotope + "_Ex"),
+              canvas_name("c_" + isotope + "_Ex_vs_theta_lab"),
+              spectrum(("h_" + isotope + "_Ex").c_str(),
+                       (title + ";E_{x} [MeV];Reconstructed particles").c_str(),
+                       carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
+              vs_theta_lab(("h_" + isotope + "_Ex_vs_theta_lab").c_str(),
+                           (title + ";#theta_{lab} [deg];E_{x} [MeV];Reconstructed particles").c_str(),
+                           rings, angle_edges().data(),
+                           carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev)
+        {
+            spectrum.SetDirectory(nullptr);
+            vs_theta_lab.SetDirectory(nullptr);
+            vs_theta_lab.SetOption("COLZ");
+            vs_theta_lab.SetStats(false);
+        }
+
+        void fill(double theta_lab_deg, double excitation_mev)
+        {
+            if (!std::isfinite(excitation_mev)) return;
+            spectrum.Fill(excitation_mev);
+            vs_theta_lab.Fill(theta_lab_deg, excitation_mev);
+        }
+
+        template<class Visitor>
+        void visit_histograms(Visitor& visit)
+        {
+            visit(directory.c_str(), spectrum);
+            visit(directory.c_str(), vs_theta_lab);
+        }
+
+        void write_canvas(TDirectory& output)
+        {
+            TVirtualPad::TContext pad_context;
+            const bool was_batch = gROOT->IsBatch();
+            gROOT->SetBatch(true);
+            TCanvas canvas(canvas_name.c_str(), vs_theta_lab.GetTitle(), 850, 620);
+            gROOT->SetBatch(was_batch);
+            canvas.SetLogz();
+            canvas.SetLeftMargin(0.13);
+            canvas.SetBottomMargin(0.13);
+            canvas.SetRightMargin(0.16);
+            canvas.SetTicks();
+
+            auto* view = static_cast<TH2D*>(vs_theta_lab.DrawCopy("COLZ"));
+            set_excitation_scale(*view);
+            view->GetZaxis()->SetTitle("");
+            view->GetZaxis()->SetLabelSize(0.033);
+            view->GetXaxis()->SetNdivisions(506);
+
+            // Apply Viridis only while ROOT paints this map, then restore the default palette.
+            // https://root.cern.ch/doc/PR/multipalette_8C.html
+            auto* viridis = new TExec("excitation_viridis", "gStyle->SetPalette(kViridis);");
+            viridis->SetBit(TObject::kCanDelete);
+            canvas.GetListOfPrimitives()->AddFirst(viridis);
+            auto* restore = new TExec("restore_palette", "gStyle->SetPalette(kBird);");
+            restore->SetBit(TObject::kCanDelete);
+            canvas.GetListOfPrimitives()->Add(restore);
+
+            if (histogram_directory(output, directory).WriteTObject(&canvas) <= 0) {
+                throw std::runtime_error("Cannot write excitation canvas " + canvas_name);
+            }
+        }
+    };
+
 public:
     Carbon12Analysis()
         : with_waveform("h_12C_Ex_with_waveform",
               "^{12}C excitation, alpha gate with Junction waveform;E_{x} [MeV];Reconstructed particles",
               carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
-          excitation_all("h_12C_Ex",
-              "^{12}C excitation, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
-              carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
-          excitation_carbon13("h_13C_Ex",
-              "^{13}C target hypothesis, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
-              carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
-          excitation_oxygen16("h_16O_Ex",
-              "^{16}O target hypothesis, all reconstructed particles;E_{x} [MeV];Reconstructed particles",
-              carbon12::excitation_bins, carbon12::excitation_min_mev, carbon12::excitation_max_mev),
+          excitation_carbon12("12C", "^{12}C excitation, all reconstructed particles"),
+          excitation_carbon13("13C", "^{13}C target hypothesis, all reconstructed particles"),
+          excitation_oxygen16("16O", "^{16}O target hypothesis, all reconstructed particles"),
           kinema_with_waveform("kinema_with_waveform",
               "^{12}C kinematics, reconstructed Junction with waveform;#theta_{lab} [deg];E_{#alpha} [MeV]",
               rings, angle_edges().data(),
@@ -177,9 +260,6 @@ public:
         beam_counts.SetStats(false);
         beam_counts.SetMinimum(0);
         with_waveform.SetDirectory(nullptr);
-        excitation_all.SetDirectory(nullptr);
-        excitation_carbon13.SetDirectory(nullptr);
-        excitation_oxygen16.SetDirectory(nullptr);
         load_theory_tables();
         for (auto* histogram : {&kinema_with_waveform, &kinema_all, &kinema_alpha}) {
             histogram->SetDirectory(nullptr);
@@ -277,14 +357,15 @@ public:
         if (!std::isfinite(particle.excitation_mev)) return;
 
         // Use the same particle for all target hypotheses. Only 12C is stored in the tree.
-        excitation_all.Fill(particle.excitation_mev);
+        excitation_carbon12.fill(particle.theta_deg, particle.excitation_mev);
+
         const double ex13_mev = excitation_energy(
             transverse, particle.energy_mev, carbon12::carbon13_nuclear_mass_mev);
-        if (std::isfinite(ex13_mev)) excitation_carbon13.Fill(ex13_mev);
+        excitation_carbon13.fill(particle.theta_deg, ex13_mev);
 
         const double ex16_mev = excitation_energy(
             transverse, particle.energy_mev, carbon12::oxygen16_nuclear_mass_mev);
-        if (std::isfinite(ex16_mev)) excitation_oxygen16.Fill(ex16_mev);
+        excitation_oxygen16.fill(particle.theta_deg, ex16_mev);
 
         // Shared hits are displayed in the leading strip's angular bin.
         const double display_radius = detail::inner_radius + (particle.channel + 0.5) * pitch_mm;
@@ -308,6 +389,23 @@ public:
         if (accepted_kinema) gated_excitation.Fill(particle.excitation_mev);
     }
 
+    // LOGZ and PAL are JSROOT options. Native ROOT stores these settings on the canvas.
+    void configure_online_excitation_maps()
+    {
+        const auto option = "COLZ LOGZ PAL" + std::to_string(kViridis);
+        for (auto* map : excitation_maps()) {
+            set_excitation_scale(*map);
+            map->SetOption(option.c_str());
+        }
+    }
+
+    void write_excitation_canvases(TDirectory& output)
+    {
+        excitation_carbon12.write_canvas(output);
+        excitation_carbon13.write_canvas(output);
+        excitation_oxygen16.write_canvas(output);
+    }
+
     void clear_event() { event_gates = {}; }
     const carbon12::GateFlags& gates() const { return event_gates; }
 
@@ -315,17 +413,24 @@ public:
     void visit_histograms(Visitor visit)
     {
         visit("beam", beam_counts);
-        visit("analysis/12C_Ex", excitation_all);
-        visit("analysis/12C_Ex", with_waveform);
-        visit("analysis/12C_Ex", gated_excitation);
-        visit("analysis/13C_Ex", excitation_carbon13);
-        visit("analysis/16O_Ex", excitation_oxygen16);
+        excitation_carbon12.visit_histograms(visit);
+        visit(excitation_carbon12.directory.c_str(), with_waveform);
+        visit(excitation_carbon12.directory.c_str(), gated_excitation);
+        excitation_carbon13.visit_histograms(visit);
+        excitation_oxygen16.visit_histograms(visit);
         visit("analysis/kinematics", kinema_all);
         visit("analysis/kinematics", kinema_with_waveform);
         visit("analysis/kinematics", kinema_alpha);
     }
 
 private:
+    std::array<TH2D*, 3> excitation_maps()
+    {
+        return {&excitation_carbon12.vs_theta_lab,
+                &excitation_carbon13.vs_theta_lab,
+                &excitation_oxygen16.vs_theta_lab};
+    }
+
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
         "^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
@@ -411,9 +516,9 @@ private:
     }
 
     TH1D with_waveform;
-    TH1D excitation_all;
-    TH1D excitation_carbon13;
-    TH1D excitation_oxygen16;
+    ExcitationSpectra excitation_carbon12;
+    ExcitationSpectra excitation_carbon13;
+    ExcitationSpectra excitation_oxygen16;
     TH2D kinema_with_waveform;
     TH2D kinema_all;
     TH2D kinema_alpha;
