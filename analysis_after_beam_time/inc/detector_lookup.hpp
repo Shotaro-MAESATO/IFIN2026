@@ -62,14 +62,13 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
             throw std::runtime_error(
                 location + ": expected Mod Ch detector_type detector_seg detector_ch");
         }
-        // Quality tags are whole words in the trailing wiring comment.
+        // Only noise labels are read from wiring comments.
         for (char& ch : annotation) {
             const auto c = static_cast<unsigned char>(ch);
             ch = std::isalpha(c) ? static_cast<char>(std::tolower(c)) : ' ';
         }
         std::istringstream tags(annotation);
         for (std::string tag; tags >> tag;) {
-            if (tag == "dead") address.dead = true;
             if (tag == "noise" || tag == "noisy") address.noisy = true;
         }
         if (!lut.emplace(ModuleChannel{module_no, channel_no}, address).second) {
@@ -80,6 +79,39 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
         throw std::runtime_error("Cannot read LUT: " + path);
     }
     return lut;
+}
+
+using DeadSiliconChannels = std::set<std::pair<int, int>>;
+
+[[nodiscard]] inline DeadSiliconChannels load_dead_channels(const std::filesystem::path& path)
+{
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("Cannot open silicon dead-channel list: " + path.string());
+    }
+
+    DeadSiliconChannels channels;
+    std::string line;
+    std::size_t line_no = 0;
+    while (std::getline(input, line)) {
+        ++line_no;
+        std::istringstream row(line.substr(0, line.find('#')));
+        row >> std::ws;
+        if (row.eof()) continue;
+
+        int segment, channel;
+        std::string extra;
+        const auto location = path.string() + ":" + std::to_string(line_no);
+        if (!(row >> segment >> channel) || (row >> extra)
+            || segment < 1 || segment > 5 || channel < 0 || channel > 15) {
+            throw std::runtime_error(location + ": expected si_seg (1-5) and si_ch (0-15)");
+        }
+        if (!channels.emplace(segment, channel).second) {
+            throw std::runtime_error(location + ": duplicate dead silicon channel");
+        }
+    }
+    if (input.bad()) throw std::runtime_error("Cannot read " + path.string());
+    return channels;
 }
 
 [[nodiscard]] inline DetectorLut load_all_module_luts(
@@ -137,6 +169,13 @@ using DetectorLut = std::map<ModuleChannel, DetectorAddress>;
     if (input.bad() || !input.eof()) {
         throw std::runtime_error("Cannot read LUT manifest: " + manifest_path.string());
     }
+    const auto dead = load_dead_channels(manifest_path.parent_path() / "dead_channels.txt");
+    for (auto& [key, hit] : lut) {
+        if (hit.detector_type == 0) {
+            hit.dead = dead.count({hit.detector_seg, hit.detector_ch}) != 0;
+        }
+    }
+
     // Resolve physical neighbors after merging modules: a segment can span boards.
     for (auto& [key, hit] : lut) {
         if (hit.detector_type != 0) continue;

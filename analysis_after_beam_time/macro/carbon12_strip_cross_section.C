@@ -72,6 +72,7 @@ void carbon12_strip_cross_section(const char* event_file = "rootfile/event0307.r
                                   bool include_recovered = true) try
 {
     using namespace carbon12_angles;
+    load_angular_mask();
     constexpr double avogadro = 6.02214076e23;
     constexpr double elementary_charge_c = 1.602176634e-19;
     constexpr double carbon_molar_mass = 12.011; // g/mol, natural carbon.

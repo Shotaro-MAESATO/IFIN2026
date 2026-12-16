@@ -222,6 +222,7 @@ public:
                 continue;
             }
             if (mapped == lut.end() || mapped->second.detector_type < 0) continue;
+            if (mapped->second.dead) continue;
             const auto& detector = mapped->second;
             const auto type = static_cast<DetectorType>(detector.detector_type);
             const bool trigger = build && event_trigger.matches(detector, module);

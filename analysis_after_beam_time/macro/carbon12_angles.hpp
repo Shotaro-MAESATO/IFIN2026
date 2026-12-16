@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../carbon12_analysis.hpp"
+#include "../inc/detector_lookup.hpp"
 #include "../inc/silicon_hists.hpp"
 
 #include <TCanvas.h>
@@ -90,9 +91,15 @@ inline std::string selection_suffix(bool include_recovered)
     return include_recovered ? "" : "_without_recovered";
 }
 
-// User-specified dead channels: {silicon segment, silicon channel}.
-inline constexpr std::array<std::pair<int, int>, 6> dead_channels{
-    {{1, 0}, {1, 5}, {1, 13}, {4, 15}, {5, 1}, {5, 14}}};
+inline ana::DeadSiliconChannels dead_channels;
+
+inline void load_angular_mask()
+{
+    dead_channels = ana::load_dead_channels("lut/dead_channels.txt");
+    // Preserve the two additional exclusions used only for angular acceptance.
+    dead_channels.emplace(1, 0);
+    dead_channels.emplace(5, 14);
+}
 
 inline std::string dead_mask()
 {
@@ -107,8 +114,7 @@ inline std::string dead_mask()
 
 inline bool is_dead(int segment, int channel)
 {
-    return std::find(dead_channels.begin(), dead_channels.end(), std::pair<int, int>{segment, channel}) !=
-           dead_channels.end();
+    return dead_channels.count({segment, channel}) != 0;
 }
 
 // Match the beam energy and nuclear masses used by the analyzer (MeV, c = 1).

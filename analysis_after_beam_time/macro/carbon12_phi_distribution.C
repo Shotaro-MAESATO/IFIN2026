@@ -71,6 +71,7 @@ void draw_counts(TH1D& hist, int color, const char* heading)
 void carbon12_phi_distribution(const char* input_file = "rootfile/event0178.root") try
 {
     using namespace carbon12_phi;
+    carbon12_angles::load_angular_mask();
     TFile input(input_file, "READ");
     auto* tree = input.Get<TTree>("tree");
     if (input.IsZombie() || !tree) throw std::runtime_error("Missing input tree");

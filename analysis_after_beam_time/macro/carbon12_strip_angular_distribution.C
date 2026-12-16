@@ -24,6 +24,7 @@ void carbon12_strip_angular_distribution(const char* input_file = "rootfile/even
 {
     namespace fs = std::filesystem;
     using namespace carbon12_angles;
+    load_angular_mask();
     const fs::path source(input_file);
     const std::string prefix =
         *output_prefix ? output_prefix

@@ -1,0 +1,7 @@
+# Silicon only: si_seg (1-5) si_ch (0-15).
+# Listed strips are excluded from analysis and mark their neighbors as adjacent_dead_si.
+# Keep the wiring in modules/*.txt. Remove a row here to enable the strip.
+1 5
+1 13
+4 15
+5 1

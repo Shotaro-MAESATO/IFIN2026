@@ -1,7 +1,7 @@
 # Mod Ch detector_type detector_seg detector_ch
 # -1 -1 -1 indicates an unconfigured channel.
 # Channels 0-26: Silicon Junction.
-1 0 0 1 5 # Dead
+1 0 0 1 5
 1 1 0 1 2
 1 2 0 1 0 # Seg1 Ch0 and Ch3 swapped at VX2730 input. Previously mapped to Ch3.
 1 3 0 1 3 # Seg1 Ch0 and Ch3 swapped at VX2730 input. Previously mapped to Ch0.

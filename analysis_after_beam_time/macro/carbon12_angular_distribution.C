@@ -249,6 +249,7 @@ void carbon12_angular_distribution_binned(const char* input_file, const char* ou
                                           bool exclude_dead = false, bool include_recovered = true) try
 {
     using namespace carbon12_angles;
+    load_angular_mask();
     const std::filesystem::path source(input_file);
     const std::string prefix =
         *output_prefix ? output_prefix
@@ -276,6 +277,7 @@ void carbon12_angular_distribution(const char* input_file = "rootfile/event0184.
                                    const char* output_prefix = "", bool include_recovered = true) try
 {
     using namespace carbon12_angles;
+    load_angular_mask();
     const std::filesystem::path source(input_file);
     const std::string prefix =
         *output_prefix ? output_prefix
