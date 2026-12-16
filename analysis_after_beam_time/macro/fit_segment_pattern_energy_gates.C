@@ -70,8 +70,11 @@ void fit_segment_pattern_energy_gates(const char* input_path="../analysis/rootfi
             Form("Seg%d J%d O%d;Junction sum - Ohmic sum [MeV];Counts / 5 keV",key/9+1,key%9/3+1,key%3+1),1600,-4,4);
         histograms[key][fold]->SetDirectory(nullptr);
     }
+    // Never reuse energy differences computed with another ADC calibration.
+    const auto fingerprint = calibration_fingerprint(ana::analysis_config::silicon_calibration);
+    const auto cache_path = "rootfile/event0307_segment_pattern_gate_fit_" + fingerprint + ".root";
     if(use_cached_histograms){
-        TFile previous("rootfile/event0307_segment_pattern_gate_fit.root");
+        TFile previous(cache_path.c_str());
         if(previous.IsZombie())throw std::runtime_error("Missing pattern fit cache");
         for(int key=0;key<36;++key)for(int fold=0;fold<2;++fold){
             auto* stored=previous.Get<TH1D>(Form("h_segment_pattern_%d_fold%d",key,fold));
@@ -106,16 +109,16 @@ void fit_segment_pattern_energy_gates(const char* input_path="../analysis/rootfi
             histograms[s*9+(j.size()-1)*3+o.size()-1][entry%2]->Fill(de);
         }
     }
-    const char* destination="calib/silicon/param/run0307/junction_ohmic_segment_pattern.tsv";
+    const char* destination = segment_pattern_energy_model_file;
     std::ofstream table(destination);
     if(!table)throw std::runtime_error("Cannot create pattern gate table");
-    table<<std::setprecision(12)<<"# calibration_fnv1a64 "<<calibration_fingerprint(ana::analysis_config::silicon_calibration)
+    table<<std::setprecision(12)<<"# calibration_fnv1a64 "<<fingerprint
          <<"\n# source "<<input_path<<"\n# Train even source entries; validate odd entries; J-O +/-8 ns; all channels pooled.\n"
          <<"# Difference is sum(E_J)-sum(E_O), MeV. No adjacency requirement.\n# Gaussian + nonnegative linear background; binned Poisson likelihood; fit range seed+/-0.65 MeV.\n# Seed 0.04+(nJ-nO)*0.18 MeV follows measured strip offsets; no event energy cut.\n# Validity requires converged fit, covariance>=2, amplitude/error>5, and parameters away from bounds.\n# valid=0: mean and sigma are zero placeholders and must not be used.\n"
          <<"segment\tjunction_count\tohmic_count\tvalid\tmean_MeV\tsigma_MeV\ttraining_entries\tchi2\tndf\n";
     std::ofstream report("rootfile/event0307_segment_pattern_gate_validation.tsv");
     report<<"segment\tjunction_count\tohmic_count\tvalid\tmean_MeV\tsigma_MeV\tvalidation_all\tvalidation_in_histogram\tvalidation_4sigma\tvalidation_fraction\n";
-    TFile output("rootfile/event0307_segment_pattern_gate_fit.root","RECREATE");
+    TFile output(cache_path.c_str(), "RECREATE");
     for(int s=0;s<4;++s){
         TCanvas canvas(Form("c_segment_patterns_%d",s+1),Form("Seg%d energy gates",s+1),1500,1200);canvas.Divide(3,3);
         std::array<std::unique_ptr<TF1>,9> functions;

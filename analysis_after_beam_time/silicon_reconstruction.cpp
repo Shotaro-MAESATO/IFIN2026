@@ -430,6 +430,15 @@ Result Reconstruction::analyze(const std::vector<Strip>& strips)
         const bool matched = !result.particles.empty();
         match_success.Fill(0.5, matched ? 100.0 : 0.0);
         match_failure.Fill(0.5, matched ? 0.0 : 100.0);
+
+        // Count occupied segments even for early exits (invalid or busy events).
+        // Use the particles, since an isolated pair can survive an unmatched status.
+        SegmentActivity activity;
+        for (const auto& strip : strips)
+            activity.observe_hit(strip.segment, strip.channel);
+        for (const auto& particle : result.particles)
+            activity.observe_particle(strips.at(particle.junction).segment);
+        segment_rates.fill(activity);
         return result;
     };
     if (strips.empty()) return finish(Status::Unmatched);

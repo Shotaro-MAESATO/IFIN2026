@@ -1,5 +1,7 @@
 #pragma once
 
+#include "analysis_config.hpp"
+
 namespace ana::si_reco {
 
 // Starting gates from run0079 alpha-source data (approximately 5-6 MeV).
@@ -24,7 +26,7 @@ inline constexpr bool use_fitted_single_pair_gate = true;
 inline constexpr bool use_segment_pattern_gate = true;
 inline constexpr double energy_sigma_multiplier = 4.0;
 inline constexpr const char* segment_pattern_energy_model_file =
-    "calib/silicon/param/run0307/junction_ohmic_segment_pattern.tsv";
+    ana::analysis_config::silicon_pattern_gates;
 inline constexpr double single_pair_sigma_multiplier = energy_sigma_multiplier;
 inline constexpr Gate fitted_single_pair_cfd_time_ns = cfd_time_ns;
 inline constexpr const char* single_pair_energy_model_file =
@@ -127,6 +129,75 @@ private:
     std::unique_ptr<TH1D> timestamp, cfd;
 };
 
+// A built event contributes at most once to each occupied segment.
+struct SegmentActivity {
+    std::array<bool, 4> junction{};
+    std::array<bool, 4> ohmic{};
+    std::array<bool, 4> matched{};
+
+    void observe_hit(int segment, int channel)
+    {
+        if (channel < 0 || channel >= 16) return;
+        if (segment >= 1 && segment <= 4) junction[segment - 1] = true;
+        if (segment == 5) ohmic[channel / 4] = true;
+    }
+
+    void observe_particle(int junction_segment)
+    {
+        matched.at(junction_segment - 1) = true;
+    }
+};
+
+// A profile of 0 or 100 gives the event fraction in percent.
+// GetBinEntries(segment) holds each denominator, including failed attempts.
+struct SegmentMatchRates {
+    TProfile both_sides{"si_match_by_segment",
+        "Reconstruction with both sides hit;Segment;Reconstructed events [%]", 4, 0.5, 4.5};
+    TProfile ohmic{"si_match_by_segment_ohmic",
+        "Reconstruction with Ohmic hit;Segment;Reconstructed events [%]", 4, 0.5, 4.5};
+    TH1D matched{"si_matched_events_by_segment",
+        "At least one reconstructed particle;Segment;Events", 4, 0.5, 4.5};
+
+    SegmentMatchRates()
+    {
+        matched.SetDirectory(nullptr);
+        for (auto* rate : {&both_sides, &ohmic}) {
+            rate->SetDirectory(nullptr);
+            rate->SetMinimum(0.);
+            rate->SetMaximum(100.);
+            rate->SetStats(false);
+            rate->SetOption("HIST TEXT");
+            rate->GetXaxis()->SetNdivisions(4, false);
+        }
+        for (int bin = 1; bin <= 4; ++bin) {
+            const auto label = "Seg" + std::to_string(bin);
+            both_sides.GetXaxis()->SetBinLabel(bin, label.c_str());
+            ohmic.GetXaxis()->SetBinLabel(bin, label.c_str());
+            matched.GetXaxis()->SetBinLabel(bin, label.c_str());
+        }
+    }
+
+    void fill(const SegmentActivity& event)
+    {
+        for (int i = 0; i < 4; ++i) {
+            if (!event.ohmic[i]) continue;
+            const double percent = event.matched[i] ? 100.0 : 0.0;
+            ohmic.Fill(i + 1, percent);
+            if (!event.junction[i]) continue;
+            both_sides.Fill(i + 1, percent);
+            if (event.matched[i]) matched.Fill(i + 1);
+        }
+    }
+
+    template<class Visitor>
+    void visit(Visitor visitor)
+    {
+        visitor("analysis", both_sides);
+        visitor("analysis", ohmic);
+        visitor("silicon/reconstruction", matched);
+    }
+};
+
 class Reconstruction {
 public:
     explicit Reconstruction(ReconstructionOptions options = {});
@@ -137,6 +208,7 @@ public:
     {
         visit("analysis", match_success);
         visit("analysis", match_failure);
+        segment_rates.visit(visit);
         visit("silicon/reconstruction", outcome);
         visit("silicon/reconstruction", energy);
         visit("silicon/reconstruction", *position);
@@ -159,6 +231,7 @@ private:
     TH1D recovered_energy, outcome, energy;
     std::unique_ptr<TH2Poly> position;
     TProfile match_success, match_failure;
+    SegmentMatchRates segment_rates;
 };
 
 } // namespace ana::si_reco
