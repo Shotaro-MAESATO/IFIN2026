@@ -15,6 +15,8 @@ class TTree;
 
 namespace ana {
 
+class RunTitle;
+
 class ReferenceAnalysis {
 public:
     ReferenceAnalysis(const std::set<int>& modules, const DetectorLut& lut);
@@ -29,6 +31,7 @@ public:
     double corrected_time_ns(int board) const;
     std::vector<ReferenceHit> event_hits() const;
     void print_summary(bool build_events) const;
+    void apply_run_title(const RunTitle& title);
     void register_histograms(THttpServer& server) const;
     void write_histograms(TDirectory& output) const;
     void reset_histograms();

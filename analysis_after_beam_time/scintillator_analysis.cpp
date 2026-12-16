@@ -1,6 +1,7 @@
 #include "inc/histogram_directory.hpp"
 #include "inc/detector_type.hpp"
 #include "inc/scintillator_analysis.hpp"
+#include "inc/run_title.hpp"
 #include "inc/reference_analysis.hpp"
 
 #include <TDirectory.h>
@@ -381,6 +382,11 @@ void ScintillatorAnalysis::write(TDirectory& output) const
             throw std::runtime_error("Cannot write scintillator spectrum in " + path);
         }
     });
+}
+
+void ScintillatorAnalysis::apply_run_title(const RunTitle& title)
+{
+    state->visit(title);
 }
 
 void ScintillatorAnalysis::register_histograms(THttpServer& server) const

@@ -3,6 +3,7 @@
 
 #include "inc/histogram_directory.hpp"
 #include "inc/silicon_analysis.hpp"
+#include "inc/run_title.hpp"
 #include "silicon_reconstruction.hpp"
 #include "inc/silicon_hists.hpp"
 #include "inc/TWaveformAnalysis.hpp"
@@ -757,6 +758,11 @@ void SiliconAnalysis::write(TDirectory& output) const
     };
     state->visit_canvases(write_object);
     state->visit_histograms(write_object);
+}
+
+void SiliconAnalysis::apply_run_title(const RunTitle& title)
+{
+    state->visit_histograms(title);
 }
 
 void SiliconAnalysis::register_histograms(THttpServer& server) const

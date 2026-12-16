@@ -1,5 +1,6 @@
 #include "inc/histogram_directory.hpp"
 #include "inc/reference_analysis.hpp"
+#include "inc/run_title.hpp"
 #include "inc/detector_type.hpp"
 #include "reference_signal.hpp"
 #include "inc/TWaveformAnalysis.hpp"
@@ -88,18 +89,20 @@ struct ReferenceAnalysis::State {
         }
     }
 
+    RunTitle run_title;
+
     void update_event_status_title()
     {
         const double total = event_status->GetEntries();
         if (total == 0.0) {
-            event_status->SetTitle("Reference status - Good: n/a (0/0)");
+            run_title.set(*event_status, "Reference status - Good: n/a (0/0)");
             return;
         }
         const double good = event_status->GetBinContent(2);
         char title[128];
         std::snprintf(title, sizeof(title), "Reference status - Good: %.2f%% (%.0f/%.0f)",
                       100.0 * good / total, good, total);
-        event_status->SetTitle(title);
+        run_title.set(*event_status, title);
     }
 };
 
@@ -287,6 +290,13 @@ void ReferenceAnalysis::print_summary(bool build_events) const
                   << state->events_with_multiple[board]
                   << " events with multiple reference signals\n";
     }
+}
+
+void ReferenceAnalysis::apply_run_title(const RunTitle& title)
+{
+    state->run_title = title;
+    state->update_event_status_title();
+    state->visit_timing_histograms(title);
 }
 
 void ReferenceAnalysis::register_histograms(THttpServer& server) const

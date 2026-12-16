@@ -15,6 +15,8 @@ class TTree;
 
 namespace ana {
 
+class RunTitle;
+
 class ReferenceAnalysis;
 struct TimedHit;
 
@@ -38,6 +40,7 @@ public:
     void fill_ohmic_trigger_timing(int trigger_index);
     void fill_time_resolution(const ReferenceAnalysis& reference);
     void write(TDirectory& output) const;
+    void apply_run_title(const RunTitle& title);
     void register_histograms(THttpServer& server) const;
     void reset_histograms();
 

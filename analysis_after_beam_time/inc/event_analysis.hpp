@@ -101,6 +101,11 @@ public:
         physics.visit_histograms(visitor);
     }
 
+    void apply_run_title(const RunTitle& title)
+    {
+        physics.apply_run_title(title);
+    }
+
     void register_histograms(THttpServer& server)
     {
         physics.configure_online_excitation_maps();

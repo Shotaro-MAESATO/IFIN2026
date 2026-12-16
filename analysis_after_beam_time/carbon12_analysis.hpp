@@ -1,5 +1,7 @@
 #pragma once
 
+#include "inc/run_title.hpp"
+
 #include <array>
 #include <cmath>
 #include <TCutG.h>
@@ -214,6 +216,12 @@ class Carbon12Analysis {
     };
 
 public:
+    void apply_run_title(const RunTitle& title)
+    {
+        run_title = title;
+        visit_histograms(title);
+    }
+
     Carbon12Analysis()
         : with_waveform("h_12C_Ex_with_waveform",
               "^{12}C excitation, alpha gate with Junction waveform;E_{x} [MeV];Reconstructed particles",
@@ -333,7 +341,7 @@ public:
         const auto title = beam_pulses > 0
             ? Form("^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse = %.5g (%.0f / %.0f)", ratio, count, beam_pulses)
             : Form("^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse: unavailable (%.0f / 0)", count);
-        beam_counts.SetTitle(title);
+        run_title.set(beam_counts, title);
         const double maximum = beam_counts.GetBinContent(beam_counts.GetMaximumBin());
         beam_counts.SetMaximum(maximum > 0 ? 1.5 * (maximum + error) : 1.0);
         const int right = std::max(beam_config::elapsed_display_bins, bin);
@@ -432,6 +440,7 @@ private:
     }
 
     std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
+    RunTitle run_title;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
         "^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
         beam_config::elapsed_display_bins * beam_config::bin_seconds};

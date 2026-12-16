@@ -16,6 +16,8 @@ class TTree;
 
 namespace ana {
 
+class RunTitle;
+
 class ReferenceAnalysis;
 
 std::set<int> cebr_detector_ids(const DetectorLut& lut);
@@ -37,6 +39,7 @@ public:
     int size() const;
     std::vector<ScintillatorHit> event_hits() const;
     void write(TDirectory& output) const;
+    void apply_run_title(const RunTitle& title);
     void register_histograms(THttpServer& server) const;
     void reset_histograms();
 

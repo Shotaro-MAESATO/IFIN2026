@@ -1,5 +1,7 @@
 #include "inc/analysis_output.hpp"
 #include "inc/wave_splits.hpp"
+#include "inc/run_title.hpp"
+#include <regex>
 #include "inc/analyzer.hpp"
 #include "inc/event_analysis.hpp"
 #include "analysis_config.hpp"
@@ -94,6 +96,19 @@ public:
                 throw std::runtime_error("Timestamp alignment requires a reference signal for manifest-first module " + std::to_string(reference_module));
             }
         }
+    }
+
+    // A follow run owns fresh histograms. Its number may arrive after startup.
+    void set_run_number(int run)
+    {
+        run_title = RunTitle(run);
+        beam.visit(run_title);
+        silicon.apply_run_title(run_title);
+        labr.apply_run_title(run_title);
+        bgo.apply_run_title(run_title);
+        reference.apply_run_title(run_title);
+        event_analysis.apply_run_title(run_title);
+        if (builder) builder->visit_histograms(run_title);
     }
 
     void wait(const std::string& message)
@@ -292,6 +307,7 @@ private:
             return false;
         }
         sample.clear();
+        builder->visit_histograms(run_title);
         if (monitor) {
             monitor->register_event_build_histograms(*builder);
             monitor->show_coincidence_panels();
@@ -418,6 +434,7 @@ private:
     const DetectorLut& lut;
     bool build;
     int reference_module;
+    RunTitle run_title;
     SiliconAnalysis silicon;
     ReferenceAnalysis reference;
     ScintillatorAnalysis labr, bgo;
@@ -451,6 +468,14 @@ int analyze_files(const std::vector<std::string>& files, const std::string& outp
     int reference_module = -1;
     const auto lut = load_all_module_luts(lut_path, &modules, &reference_module);
     StreamingRun analysis(lut, modules, build_events, port, address, reference_module);
+    // Both runNNNN.root and runNNNN_..._wave.root use the input run number.
+    // Custom input names without a run number retain their original titles.
+    if (!files.empty()) {
+        const auto name = fs::path(files.front()).filename().string();
+        std::smatch match;
+        if (std::regex_search(name, match, std::regex(R"(^run([0-9]{1,4})(?:_|\.root$))")))
+            analysis.set_run_number(std::stoi(match[1]));
+    }
     analysis.set_alignment_entries(alignment_entries);
     std::unique_ptr<OnlineOutput> staging;
     std::unique_ptr<TFile> file;
@@ -546,6 +571,7 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
     while (!analysis_interrupted) {
         try {
             StreamingRun analysis(lut, modules, build_events, port, address, reference_module);
+            if (run >= 0) analysis.set_run_number(run);
             // Follow owns only read-only inputs and live histograms.
             std::signal(SIGINT, interrupt_analysis);
             auto next_check = std::chrono::steady_clock::time_point{};
@@ -565,6 +591,7 @@ int follow_wave_files(const std::string& directory, bool build_events, int port,
                     const int latest = files.rbegin()->first.first;
                     if (run < 0) {
                         run = latest;
+                        analysis.set_run_number(run);
                         std::cerr << "Following run " << run << '\n';
                     } else if (latest > run) {
                         throw NewFollowRun{latest};
