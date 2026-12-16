@@ -242,7 +242,7 @@ public:
             } else {
                 event_analysis.begin_event();
                 analyze(signal);
-                event_analysis.analyze(false, -1, signal.time.timestamp_ns);
+                event_analysis.analyze(false, -1, signal.time.timestamp_ns, 0);
                 beam.release_history_before(signal.time.timestamp_ns - 100.e9);
                 fill_output();
             }
@@ -420,7 +420,7 @@ private:
             analyze(signal);
             times.push_back(signal.time);
         }
-        event_analysis.analyze(true, trigger_index, times.front().timestamp_ns);
+        event_analysis.analyze(true, trigger_index, times.front().timestamp_ns, event_count);
         fill_output();
         builder->record_coincidence(event_count++, anchor, times, silicon.size(), labr.size(), bgo.size());
         pending.clear();

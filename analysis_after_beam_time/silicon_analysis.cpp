@@ -231,7 +231,9 @@ struct SiliconOutput {
     bool partial_event = false;
     std::vector<bool> has_waveform; // Per input hit, even when waveform storage is disabled.
     std::vector<bool> recovered;    // Per particle, only for isolated-pair recovery.
-    // One flag per reconstructed particle, indexed like junction_index_si.
+    // One score per reconstructed particle, indexed like junction_index_si.
+    std::vector<double> amax_alpha;
+    std::vector<bool> amax_alpha_valid;
     std::vector<bool> alpha_gate;
     std::array<std::vector<bool>, carbon12::kinematic_gates.size()> kinema_gate;
     bool event_alpha_gate = false;
@@ -262,6 +264,8 @@ struct SiliconOutput {
         recovered.clear();
         adjacent_dead.clear();
         adjacent_noisy.clear();
+        amax_alpha.clear();
+        amax_alpha_valid.clear();
         alpha_gate.clear();
         for (auto& gate : kinema_gate) gate.clear();
         event_alpha_gate = false;
@@ -493,6 +497,8 @@ void SiliconAnalysis::add_branches(TTree& tree, bool save_processed_waveforms, b
             || !tree.Branch("reco_status_si", &output.reco_status, "reco_status_si/I")
             || !tree.Branch("event_alpha_gate_si", &output.event_alpha_gate, "event_alpha_gate_si/O")
             || !tree.Branch("event_kinema_gate_si", &output.event_kinema_gate)
+            || !tree.Branch("amax_alpha_si", &output.amax_alpha)
+            || !tree.Branch("amax_alpha_valid_si", &output.amax_alpha_valid)
             || !tree.Branch("alpha_gate_si", &output.alpha_gate)
             || !tree.Branch("junction_energy_mev_si", &output.junction_energy)
             || !tree.Branch("ohmic_energy_mev_si", &output.ohmic_energy)
@@ -791,6 +797,8 @@ void ana::SiliconAnalysis::store_particle_analysis(const std::vector<Reconstruct
         throw std::runtime_error("Particle analysis changed the reconstructed particle count");
     }
     output.particles = particles;
+    output.amax_alpha.clear();
+    output.amax_alpha_valid.clear();
     output.alpha_gate.clear();
     for (auto& gate : output.kinema_gate) gate.clear();
     output.junction_energy.clear();
@@ -804,6 +812,8 @@ void ana::SiliconAnalysis::store_particle_analysis(const std::vector<Reconstruct
         if (particle.kinema_gates.size() != output.kinema_gate.size()) {
             throw std::runtime_error("Particle kinematic gate count does not match configuration");
         }
+        output.amax_alpha.push_back(particle.amax_alpha);
+        output.amax_alpha_valid.push_back(std::isfinite(particle.amax_alpha));
         output.alpha_gate.push_back(particle.alpha_gate);
         for (size_t gate = 0; gate < output.kinema_gate.size(); ++gate) {
             output.kinema_gate[gate].push_back(particle.kinema_gates[gate]);

@@ -28,7 +28,7 @@ struct ReconstructedParticle {
     double energy_mev = missing_value; // Junction sum, or Ohmic sum when Junction is merged.
     double junction_energy_mev = missing_value;
     double ohmic_energy_mev = missing_value;
-    double leading_energy_mev = missing_value; // Single-strip energy for the channel's TCutG.
+    double leading_energy_mev = missing_value; // Single-strip energy for the alpha PID model.
     double radius_mm = missing_value;
     double phi_rad = missing_value; // Detector-centered, right-handed azimuth in [0, 2*pi).
     double theta_deg = missing_value;
@@ -39,6 +39,7 @@ struct ReconstructedParticle {
     double amax_soft = missing_value;
     double amax_hard = missing_value;
     bool has_waveform = false;
+    double amax_alpha = missing_value; // Signed distance to the alpha band in fitted sigmas.
     bool alpha_gate = false;
     std::vector<bool> kinema_gates; // Ordered like carbon12::kinematic_gates.
 };

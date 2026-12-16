@@ -115,6 +115,8 @@ void analyze_event(const char* path = "rootfile/event0001.root")
     // READ_VECTOR(double, theta_deg_si);
     // READ_VECTOR(double, phi_deg_si); // Target-centered RH azimuth in degrees; +X left, +Y up, +Z downstream.
     // READ_VECTOR(double, excitation_mev_si);
+    // READ_VECTOR(double, amax_alpha_si);
+    // READ_VECTOR(bool, amax_alpha_valid_si);
     // READ_VECTOR(bool, alpha_gate_si);
     // READ_VECTOR(bool, kinema_gate_gs_si);
     // READ_VECTOR(bool, kinema_gate_4p44_si);

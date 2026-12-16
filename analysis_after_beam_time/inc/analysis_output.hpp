@@ -73,13 +73,15 @@ inline void write_analysis_histograms(TFile& output, BeamMonitor& beam, SiliconA
     const TParameter<double> detector_z("silicon_detector_z_mm", carbon12::detector_z_mm);
     if (output.WriteTObject(&detector_x) <= 0 || output.WriteTObject(&detector_y) <= 0
         || output.WriteTObject(&detector_z) <= 0) throw std::runtime_error("Cannot write silicon geometry");
-    const TNamed alpha_cuts("alpha_cut_file", carbon12::alpha_cut_file.c_str());
+    const TNamed alpha_model("alpha_pid_file", carbon12::alpha_pid_file);
     const TNamed silicon_calibration("silicon_calibration_file", analysis_config::silicon_calibration);
     const TNamed gamma_calibration("rosphere_calibration_file", analysis_config::rosphere_calibration);
-    for (const auto* setting : {&energy_definition, &alpha_cuts, &silicon_calibration, &gamma_calibration, &coordinate_system}) {
+    for (const auto* setting : {&energy_definition, &alpha_model, &silicon_calibration, &gamma_calibration, &coordinate_system}) {
         if (output.WriteTObject(setting) <= 0) throw std::runtime_error("Cannot write analysis metadata");
     }
     if (event_builder) {
+        const TParameter<double> alpha_limit("alpha_sigma_limit", alpha_pid::sigma_limit);
+        if (output.WriteTObject(&alpha_limit) <= 0) throw std::runtime_error("Cannot write alpha gate width");
         const TParameter<int> recovery("recover_isolated_pairs", si_reco::recover_isolated_pairs);
         if (output.WriteTObject(&recovery) <= 0) throw std::runtime_error("Cannot write recovery policy");
     }

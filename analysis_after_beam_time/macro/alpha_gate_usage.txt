@@ -8,14 +8,15 @@ ROOT online:
 .x online.C(184,true,5955)
 .x online.C("follow",true,5955)
 
-Select alpha_cut_file in carbon12_analysis.hpp before building.
-
-Cut objects use cut_seg1_ch0 through cut_seg4_ch15.
-Coordinates match make_amax_cuts.C: X=energy_hard [MeV], Y=amax (soft).
-For shared Junction hits, identify using the strip with the larger deposit.
-Missing polygons or invalid soft Amax reject the particle.
-An empty cut filename gives no alpha acceptance.
-alpha_gate_si is indexed per reconstructed particle, like junction_index_si.
+All runs use the fixed RUN0307 model selected by alpha_pid_file in carbon12_analysis.hpp.
+The row is selected by segment, strip and zero-based built event number modulo 2.
+Each RUN0307 row was trained on the opposite parity. Input ordering matters.
+Use the leading Junction energy E in MeV and soft Amax, with u = E - 16.
+amax_alpha_si = (amax - (a2*u*u + a1*u + a0)) / (b1*u + b0).
+The strict gate is abs(amax_alpha_si) < sigma_limit (3 by default in inc/alpha_pid.hpp).
+Missing coefficients, merged Junction pulses, unsupported energies and missing Amax
+give NaN and false for both amax_alpha_valid_si and alpha_gate_si.
+All three vectors are indexed like junction_index_si. TCutG tools are for legacy studies.
 
 kinema and h_12C_Ex include every reconstructed particle with finite excitation energy.
 Neither requires an alpha gate, a kinematics gate, or a waveform.

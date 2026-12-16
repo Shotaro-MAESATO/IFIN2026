@@ -59,7 +59,7 @@ public:
         }
     }
 
-    const EventData& analyze(bool built, int trigger_index, double time_ns)
+    const EventData& analyze(bool built, int trigger_index, double time_ns, std::size_t entry)
     {
         data = {};
         beam.set_analysis_time(time_ns);
@@ -69,7 +69,7 @@ public:
             rosphere.fill_reference_timing(reference);
             silicon.reconstruct_event();
             data.silicon_particles = silicon.particles();
-            for (auto& particle : data.silicon_particles) physics.analyze_particle(particle);
+            for (auto& particle : data.silicon_particles) physics.analyze_particle(particle, entry);
             silicon.store_particle_analysis(data.silicon_particles);
             physics.normalize(beam.pulse_count_at(time_ns), beam.elapsed_seconds_at(time_ns));
             rosphere.fill_kinema_spectra(physics.gates());

@@ -1,17 +1,16 @@
 #pragma once
 
 #include "inc/run_title.hpp"
+#include "inc/alpha_pid.hpp"
 
 #include <array>
 #include <cmath>
-#include <TCutG.h>
 #include <string>
 
 namespace ana::carbon12 {
 
-// Empty path disables polygon acceptance: no particles pass the alpha gate.
-// Select the alpha polygon ROOT file here. Paths are relative to the analysis directory.
-inline const std::string alpha_cut_file = "cutg/amax_cuts_run0184.root";
+// Fixed RUN0307 reference for quick analysis of all runs.
+inline constexpr const char* alpha_pid_file = "calib/silicon/param/run0307/amax_alpha.tsv";
 inline constexpr double yield_excitation_center_mev = 4.44;
 inline constexpr double yield_excitation_half_width_mev = 0.4;
 
@@ -73,17 +72,6 @@ inline constexpr std::array<KinematicGate, 4> kinematic_gates{{
 inline constexpr std::array<const char*, 2> waveform_suffix{"", "_with_waveform"};
 using GateFlags = std::array<std::array<bool, kinematic_gates.size()>, waveform_suffix.size()>;
 
-// The caller selects cut_seg<seg>_ch<ch> for the leading Junction strip.
-// Polygon axes match make_amax_cuts.C: X=energy_hard [MeV], Y=soft Amax.
-// Missing polygons, missing waveforms, and nonfinite values reject the hit.
-// amax_hard is user_info[0], retained for future hardware-based PID conditions.
-inline bool accepts_alpha(double energy_mev, double amax_soft, double amax_hard,
-                          const TCutG* alpha_cut)
-{
-    return alpha_cut && std::isfinite(energy_mev) && std::isfinite(amax_soft)
-        && alpha_cut->IsInside(energy_mev, amax_soft);
-}
-
 } // namespace ana::carbon12
 
 #include "beam_monitor.hpp"
@@ -96,7 +84,6 @@ inline bool accepts_alpha(double energy_mev, double amax_soft, double amax_hard,
 #include <TROOT.h>
 #include <TExec.h>
 #include <TH1D.h>
-#include <TCutG.h>
 #include <TFile.h>
 #include <TH2D.h>
 #include <TGraph.h>
@@ -242,22 +229,6 @@ public:
               rings, angle_edges().data(),
               carbon12::kinetic_energy_bins, carbon12::kinetic_energy_min_mev, carbon12::kinetic_energy_max_mev)
     {
-        if (!carbon12::alpha_cut_file.empty()) {
-            TDirectory::TContext context;
-            TFile input(carbon12::alpha_cut_file.c_str());
-            if (input.IsZombie()) throw std::runtime_error("Cannot open alpha cut file");
-            int loaded = 0;
-            for (int seg = 1; seg <= 4; ++seg) {
-                for (int ch = 0; ch < 16; ++ch) {
-                    auto* cut = input.Get<TCutG>(Form("cut_seg%d_ch%d", seg, ch));
-                    if (cut) {
-                        alpha_cuts[seg-1][ch].reset(static_cast<TCutG*>(cut->Clone()));
-                        ++loaded;
-                    }
-                }
-            }
-            if (!loaded) throw std::runtime_error("No Junction alpha cuts found");
-        }
         gated_excitation.SetDirectory(nullptr);
         beam_counts.SetDirectory(nullptr);
         beam_counts.SetOption("E1 P");
@@ -312,12 +283,6 @@ public:
             / (std::sqrt(missing_mass_squared) + target_mass_mev);
     }
 
-    bool accepts_alpha(int seg, int ch, double energy, double amax, double hard_amax = 0.0) const
-    {
-        return seg >= 1 && seg <= 4 && ch >= 0 && ch < 16
-            && carbon12::accepts_alpha(energy, amax, hard_amax, alpha_cuts[seg-1][ch].get());
-    }
-
     void normalize(double beam_pulses, double elapsed_seconds)
     {
         if (!std::isfinite(beam_pulses) || beam_pulses < 0
@@ -348,11 +313,12 @@ public:
         beam_counts.GetXaxis()->SetRange(right - beam_config::elapsed_display_bins + 1, right);
     }
 
-    void analyze_particle(ReconstructedParticle& particle)
+    void analyze_particle(ReconstructedParticle& particle, std::size_t entry)
     {
         // A merged Junction pulse has no particle-resolved Amax for the alpha cut.
-        particle.alpha_gate = !particle.junction_merged && accepts_alpha(particle.segment, particle.channel,
-            particle.leading_energy_mev, particle.amax_soft, particle.amax_hard);
+        particle.amax_alpha = alpha_model.score(entry, particle.segment, particle.channel,
+            particle.leading_energy_mev, particle.amax_soft, particle.junction_merged);
+        particle.alpha_gate = alpha_pid::accepts(particle.amax_alpha);
         particle.kinema_gates.assign(theory_tables.size(), false);
         const double transverse = reaction_radius_mm(particle.radius_mm, particle.phi_rad);
         particle.theta_deg = angle_deg(transverse);
@@ -439,7 +405,7 @@ private:
                 &excitation_oxygen16.vs_theta_lab};
     }
 
-    std::array<std::array<std::unique_ptr<TCutG>, 16>, 4> alpha_cuts;
+    alpha_pid::Model alpha_model{carbon12::alpha_pid_file};
     RunTitle run_title;
     TH1D beam_counts{"h_12C_444_per_beam_pulse",
         "^{12}C 4.44 #pm 0.4 MeV, alpha + kinema / beam pulse;Elapsed time [s];12C_444 / beam pulse", beam_config::elapsed_display_bins, 0,
